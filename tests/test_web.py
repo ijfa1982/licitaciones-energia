@@ -19,7 +19,7 @@ AHORA = datetime(2026, 10, 8, 9, 0, tzinfo=timezone.utc)
 HOY = date(2026, 10, 8)
 
 
-async def fetch_falso(url):
+async def fetch_falso(url, **_):
     return muestra.PAGINAS[url]
 
 
@@ -30,6 +30,24 @@ class TestWeb(unittest.TestCase):
 
     def leer(self):
         return asyncio.run(generar_datos.leer_feed(2, AHORA, log=lambda *_: None))
+
+    def test_corte_de_la_plataforma(self):
+        primera = next(iter(muestra.PAGINAS))
+
+        async def solo_primera(url, **_):
+            if url == primera:
+                return muestra.PAGINAS[url]
+            raise TimeoutError("timed out")
+
+        async def nada(url, **_):
+            raise TimeoutError("timed out")
+
+        if len(muestra.PAGINAS) > 1:
+            generar_datos.descargar = solo_primera
+            self.assertTrue(self.leer())  # se publica lo leído antes del corte
+        generar_datos.descargar = nada
+        with self.assertRaises(TimeoutError):  # sin nada leído, falla y no publica
+            self.leer()
 
     def test_combinar_y_ranking(self):
         nuevos = self.leer()

@@ -29,6 +29,8 @@ from src.parser import parse_iso
 DIAS_ADJUDICACIONES = 120   # histórico para el ranking de empresas
 DIAS_PRIMERA_VEZ = 10       # cuánto se lee la primera vez, sin datos previos
 TIEMPO_MAXIMO_LECTURA = 45 * 60  # segundos; si la Plataforma va lenta se para y publica lo leído
+# La Plataforma tiene cortes de varios minutos: se reintenta durante ~20 min antes de rendirse.
+ESPERAS_REINTENTO = (30, 60, 120, 240, 300)
 CAMPOS_LICITACION = [
     "id", "expediente", "titulo", "estado", "organoContratacion", "comunidadAutonoma", "codigoNuts",
     "municipio", "tipoContrato", "procedimiento", "presupuestoSinIva", "valorEstimado", "fechaLimite",
@@ -144,11 +146,20 @@ async def leer_feed(desde_dias: int, ahora: datetime, log=print, sectores: Optio
     async def guardar(lote):
         leidos.extend(lote)
 
+    async def fetch(url):
+        return await descargar(url, intentos=len(ESPERAS_REINTENTO) + 1, esperas=ESPERAS_REINTENTO)
+
     import time
     fin = time.monotonic() + TIEMPO_MAXIMO_LECTURA
-    await recorrer([FEED_LICITACIONES], cfg, fetch=descargar, guardar=guardar, log=log,
-                   max_paginas=150, dias_atras=desde_dias, max_resultados=100000, ahora=ahora,
-                   segundos_restantes=lambda: fin - time.monotonic())
+    try:
+        await recorrer([FEED_LICITACIONES], cfg, fetch=fetch, guardar=guardar, log=log,
+                       max_paginas=150, dias_atras=desde_dias, max_resultados=100000, ahora=ahora,
+                       segundos_restantes=lambda: fin - time.monotonic())
+    except Exception as e:  # noqa: BLE001
+        if not leidos:
+            raise  # sin nada leído no se publica: la web se queda con los datos de ayer
+        # Lo más reciente ya está leído; lo que falte lo recoge mañana el solape de días.
+        log(f"AVISO: la Plataforma dejó de responder ({e}); se publica lo leído ({len(leidos)} registros)")
     return leidos
 
 

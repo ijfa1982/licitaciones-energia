@@ -66,14 +66,14 @@ def _descargar_sync(url: str) -> bytes:
         return data
 
 
-async def descargar(url: str, intentos: int = 3) -> bytes:
+async def descargar(url: str, intentos: int = 3, esperas: tuple[float, ...] = (5, 10)) -> bytes:
     for i in range(intentos):
         try:
             return await asyncio.to_thread(_descargar_sync, url)
         except Exception:  # noqa: BLE001
             if i == intentos - 1:
                 raise
-            await asyncio.sleep(5 * (i + 1))
+            await asyncio.sleep(esperas[min(i, len(esperas) - 1)])
     raise RuntimeError("inalcanzable")
 
 

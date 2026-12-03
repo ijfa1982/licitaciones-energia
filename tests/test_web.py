@@ -49,6 +49,18 @@ class TestWeb(unittest.TestCase):
         with self.assertRaises(TimeoutError):  # sin nada leído, falla y no publica
             self.leer()
 
+    def test_ya_actualizada(self):
+        from web import ya_actualizada as ya
+        hoy = {"actualizado": "2026-10-08T05:10:00+00:00"}
+        ayer = {"actualizado": "2026-10-07T05:10:00+00:00"}
+        self.assertTrue(ya.actualizada_hoy(AHORA, lambda u: hoy))
+        self.assertFalse(ya.actualizada_hoy(AHORA, lambda u: ayer))
+        self.assertFalse(ya.actualizada_hoy(AHORA, lambda u: None))
+        madrugada = datetime(2026, 10, 7, 23, 30, tzinfo=timezone.utc)  # 01:30 en Madrid
+        self.assertTrue(ya.debe_saltarse(madrugada, "schedule", lambda u: ayer))
+        self.assertFalse(ya.debe_saltarse(madrugada, "workflow_dispatch", lambda u: ayer))
+        self.assertFalse(ya.debe_saltarse(AHORA, "schedule", lambda u: ayer))
+
     def test_combinar_y_ranking(self):
         nuevos = self.leer()
         nuevos = generar_datos.reclasificar(nuevos)

@@ -1,0 +1,110 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Lanza cada mañana a hora fija el workflow "Web y alertas" de licitaciones-energia en GitHub
+  (EventBridge Scheduler + Lambda). Coste 0 dentro de la capa gratuita (1 invocación al día).
+
+Parameters:
+  TokenGitHub:
+    Type: String
+    NoEcho: true
+    Description: >-
+      Token fine-grained de GitHub con acceso solo al repo licitaciones-energia y permiso
+      "Actions: Read and write".
+  Repositorio:
+    Type: String
+    Default: ijfa1982/licitaciones-energia
+  Workflow:
+    Type: String
+    Default: web.yml
+  Expresion:
+    Type: String
+    Default: cron(0 7 * * ? *)
+    Description: Hora de disparo en la zona horaria de abajo (por defecto, 07:00 todos los días).
+  ZonaHoraria:
+    Type: String
+    Default: Europe/Madrid
+
+Resources:
+  RolLambda:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  Funcion:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Lanza el workflow de GitHub de licitaciones
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 30
+      MemorySize: 128
+      Role: !GetAtt RolLambda.Arn
+      Environment:
+        Variables:
+          TOKEN: !Ref TokenGitHub
+          REPO: !Ref Repositorio
+          WORKFLOW: !Ref Workflow
+      Code:
+        ZipFile: |
+          import json, os, urllib.request
+
+          def handler(event, context):
+              url = (f"https://api.github.com/repos/{os.environ['REPO']}"
+                     f"/actions/workflows/{os.environ['WORKFLOW']}/dispatches")
+              req = urllib.request.Request(
+                  url, data=json.dumps({"ref": "main"}).encode(), method="POST",
+                  headers={"Authorization": f"Bearer {os.environ['TOKEN']}",
+                           "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2022-11-28",
+                           "User-Agent": "arcaslab-disparo-diario"})
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  print("Workflow lanzado, HTTP", r.status)
+              return {"ok": True}
+
+  Registros:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${Funcion}
+      RetentionInDays: 14
+
+  RolScheduler:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: scheduler.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: invocar-lambda
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt Funcion.Arn
+
+  Programacion:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Web y alertas de licitaciones, cada mañana
+      ScheduleExpression: !Ref Expresion
+      ScheduleExpressionTimezone: !Ref ZonaHoraria
+      FlexibleTimeWindow: {Mode: "OFF"}
+      Target:
+        Arn: !GetAtt Funcion.Arn
+        RoleArn: !GetAtt RolScheduler.Arn
+        RetryPolicy: {MaximumRetryAttempts: 3}
+
+Outputs:
+  Funcion:
+    Description: Para probarla a mano (pestaña Test de la Lambda)
+    Value: !Ref Funcion

@@ -2,9 +2,17 @@
 name: Web y alertas
 
 on:
+  # El disparo principal llega desde AWS (EventBridge Scheduler, 07:00 de Madrid; ver infra/).
+  # El cron de GitHub queda de respaldo: suele llegar con horas de retraso y, si la web ya
+  # está actualizada ese día, no hace nada.
   schedule:
-    - cron: "20 5 * * *"   # 07:20 en Madrid (horario de verano), 06:20 en invierno
+    - cron: "20 5 * * *"
   workflow_dispatch:
+    inputs:
+      forzar:
+        description: "Actualizar aunque ya se haya hecho hoy (reenvía alertas)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +27,23 @@ env:
   URL_WEB: https://ijfa1982.github.io/licitaciones-energia
 
 jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      hecho: ${{ steps.estado.outputs.hecho }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - id: estado
+        run: python -m web.ya_actualizada
+
   actualizar:
+    needs: comprobar
+    if: ${{ needs.comprobar.outputs.hecho != 'true' || inputs.forzar }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

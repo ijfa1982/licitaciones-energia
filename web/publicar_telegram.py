@@ -12,8 +12,10 @@ import argparse
 import html
 import json
 import os
+import re
 import sys
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 
@@ -37,20 +39,89 @@ def _fecha(v) -> str:
 
 
 TEMAS = [  # (palabras del título, hashtags)
-    (("fotovolt", "solar", "autoconsumo"), "#energiasolar #placasfotovoltaicas"),
-    (("alumbrado", "iluminaci", "luminaria", "led"), "#alumbradopublico"),
-    (("climatiz", "calefacci", "aerotermia", "bomba de calor", "hvac"), "#climatizacion"),
-    (("recarga", "vehículo eléctrico", "vehiculo electrico", "puntos de carga"), "#movilidadelectrica"),
-    (("eficiencia", "ahorro energ", "auditor"), "#eficienciaenergetica"),
-    (("eléctric", "electric", "baja tensión", "media tensión", "subestaci"), "#electricidad"),
+    (("fotovolt", "solar", "autoconsumo"), "#energiasolar #placasfotovoltaicas #fotovoltaica #autoconsumo"),
+    (("alumbrado", "iluminaci", "luminaria", "led"), "#alumbradopublico #iluminacion #LED"),
+    (("climatiz", "calefacci", "aerotermia", "bomba de calor", "hvac"), "#climatizacion #calefaccion #aerotermia"),
+    (("recarga", "vehículo eléctrico", "vehiculo electrico", "puntos de carga"),
+     "#movilidadelectrica #puntosderecarga #vehiculoelectrico"),
+    (("eficiencia", "ahorro energ", "auditor"), "#eficienciaenergetica #ahorroenergetico"),
+    (("eléctric", "electric", "baja tensión", "media tensión", "subestaci"), "#electricidad #instalacioneselectricas"),
+    (("bateri", "almacenamiento"), "#almacenamientoenergetico #baterias"),
+    (("biomasa", "geotermi", "eólic", "eolic", "renovable"), "#renovables"),
 ]
+
+SECTORES_TAGS = {  # nombre del sector (catalogo.py) -> hashtags
+    "Fotovoltaica y autoconsumo": "#fotovoltaica #energiasolar #placasfotovoltaicas #autoconsumo",
+    "Eficiencia energética": "#eficienciaenergetica #ahorroenergetico",
+    "Alumbrado público e iluminación": "#alumbradopublico #iluminacion #LED",
+    "Climatización, calefacción y bombas de calor": "#climatizacion #calefaccion #bombadecalor",
+    "Suministro de electricidad y gas": "#suministroelectrico #electricidad #gas",
+    "Instalaciones eléctricas, media y baja tensión": "#instalacioneselectricas #electricidad #mediatension",
+    "Movilidad eléctrica y puntos de recarga": "#movilidadelectrica #puntosderecarga #vehiculoelectrico",
+    "Almacenamiento y otras renovables": "#renovables #almacenamientoenergetico",
+    "Ingeniería y consultoría energética": "#ingenieria #consultoriaenergetica",
+    "Compra de vehículos eléctricos": "#vehiculoelectrico #movilidadelectrica",
+}
+
+COMUNIDAD_TAG = {
+    "Galicia": "Galicia", "Principado de Asturias": "Asturias", "Cantabria": "Cantabria",
+    "País Vasco": "PaisVasco", "Comunidad Foral de Navarra": "Navarra", "La Rioja": "LaRioja",
+    "Aragón": "Aragon", "Comunidad de Madrid": "ComunidadDeMadrid", "Castilla y León": "CastillaYLeon",
+    "Castilla-La Mancha": "CastillaLaMancha", "Extremadura": "Extremadura", "Cataluña": "Cataluna",
+    "Comunitat Valenciana": "ComunidadValenciana", "Illes Balears": "Baleares", "Andalucía": "Andalucia",
+    "Región de Murcia": "RegionDeMurcia", "Ceuta": "Ceuta", "Melilla": "Melilla", "Canarias": "Canarias",
+}
+
+PROVINCIAS = {  # NUTS3 -> provincia (o isla)
+    "ES111": "ACoruna", "ES112": "Lugo", "ES113": "Ourense", "ES114": "Pontevedra", "ES120": "Asturias",
+    "ES130": "Cantabria", "ES211": "Alava", "ES212": "Gipuzkoa", "ES213": "Bizkaia", "ES220": "Navarra",
+    "ES230": "LaRioja", "ES241": "Huesca", "ES242": "Teruel", "ES243": "Zaragoza", "ES300": "Madrid",
+    "ES411": "Avila", "ES412": "Burgos", "ES413": "Leon", "ES414": "Palencia", "ES415": "Salamanca",
+    "ES416": "Segovia", "ES417": "Soria", "ES418": "Valladolid", "ES419": "Zamora", "ES421": "Albacete",
+    "ES422": "CiudadReal", "ES423": "Cuenca", "ES424": "Guadalajara", "ES425": "Toledo", "ES431": "Badajoz",
+    "ES432": "Caceres", "ES511": "Barcelona", "ES512": "Girona", "ES513": "Lleida", "ES514": "Tarragona",
+    "ES521": "Alicante", "ES522": "Castellon", "ES523": "Valencia", "ES531": "Ibiza", "ES532": "Mallorca",
+    "ES533": "Menorca", "ES611": "Almeria", "ES612": "Cadiz", "ES613": "Cordoba", "ES614": "Granada",
+    "ES615": "Huelva", "ES616": "Jaen", "ES617": "Malaga", "ES618": "Sevilla", "ES620": "Murcia",
+    "ES703": "ElHierro", "ES704": "Fuerteventura", "ES705": "GranCanaria", "ES706": "LaGomera",
+    "ES707": "LaPalma", "ES708": "Lanzarote", "ES709": "Tenerife",
+}
+
+TIPO_TAG = {"Obras": "#obras", "Servicios": "#servicios", "Suministros": "#suministros"}
+MAX_TAGS = 16
+
+
+def _tag(texto: str) -> str:
+    """'San Sebastián de los Reyes' -> 'SanSebastianDeLosReyes' (sin tildes ni signos, válido en Telegram)."""
+    t = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode()
+    return "".join(p[:1].upper() + p[1:].lower() for p in re.split(r"[^A-Za-z0-9]+", t) if p)
 
 
 def hashtags(r: dict) -> str:
     t = (r.get("titulo") or "").lower()
-    extra = [h for claves, h in TEMAS if any(c in t for c in claves)]
-    base = "#licitaciones #contratacionpublica"
-    return " ".join([base] + extra[:2] + ([] if extra else ["#energia"]))
+    tags = ["#licitaciones", "#licitacionespublicas", "#contratacionpublica"]
+    for s in r.get("sectores") or []:
+        tags += SECTORES_TAGS.get(s, "").split()
+    for claves, h in TEMAS:
+        if any(c in t for c in claves):
+            tags += h.split()
+    if len(tags) == 3:
+        tags += ["#energia", "#electricidad"]
+    tags += TIPO_TAG.get(r.get("tipoContrato") or "", "").split()
+    comunidad = COMUNIDAD_TAG.get(r.get("comunidadAutonoma") or "")
+    provincia = PROVINCIAS.get((r.get("codigoNuts") or "")[:5])
+    municipio = _tag(r.get("municipio") or "")
+    for g in (comunidad, provincia, municipio):
+        if g and len(g) > 2:
+            tags.append("#" + g)
+    vistos, salida = set(), []
+    for x in tags:
+        if x.lower() not in vistos:
+            vistos.add(x.lower())
+            salida.append(x)
+    geo = [x for x in salida if x[1:] in (comunidad, provincia, municipio)]
+    resto = [x for x in salida if x not in geo]
+    return " ".join(resto[:MAX_TAGS - len(geo)] + geo)  # la ubicación nunca se recorta
 
 
 def mensaje(r: dict) -> str:

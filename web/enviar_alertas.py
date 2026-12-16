@@ -86,6 +86,26 @@ def suscripciones_stripe(clave: str) -> list[dict]:
         params["starting_after"] = d["data"][-1]["id"]
 
 
+def asegurar_tokens(clave: str, subs: list[dict]) -> None:
+    """Da un enlace privado (token) a las suscripciones de Licitaciones que aún no lo tienen, por ejemplo
+    si el cliente cerró la página de gracias sin configurar su alerta. Así puede recibir el recordatorio."""
+    import secrets
+    for sub in subs:
+        m = sub.get("metadata") or {}
+        if m.get("proyecto") == "licitaciones" and sub.get("status") in VIVAS and not m.get("token"):
+            t = secrets.token_urlsafe(18)
+            datos = {"metadata[token]": t}
+            if not m.get("email"):
+                cliente = _stripe_get(clave, f"customers/{sub['customer']}", {}) if sub.get("customer") else {}
+                if cliente.get("email"):
+                    datos["metadata[email]"] = cliente["email"]
+            req = urllib.request.Request(f"https://api.stripe.com/v1/subscriptions/{sub['id']}",
+                                         data=urllib.parse.urlencode(datos).encode(), method="POST",
+                                         headers={"Authorization": f"Bearer {clave}"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                sub["metadata"] = json.load(r).get("metadata") or {}
+
+
 def url_gestion(url_web: str, sub_id: str, token: str) -> str:
     return f"{url_web}/gracias.html?" + urllib.parse.urlencode({"s": sub_id, "t": token})
 
@@ -184,7 +204,10 @@ def main() -> None:
     suscriptores = json.loads(os.environ.get("SUSCRIPTORES") or "[]")
     recordatorios = []
     if os.environ.get("STRIPE_KEY"):
-        de_stripe, recordatorios = suscriptores_de_stripe(suscripciones_stripe(os.environ["STRIPE_KEY"].strip()), url_vertical)
+        clave_stripe = os.environ["STRIPE_KEY"].strip()
+        subs = suscripciones_stripe(clave_stripe)
+        asegurar_tokens(clave_stripe, subs)
+        de_stripe, recordatorios = suscriptores_de_stripe(subs, url_vertical)
         print(f"Stripe: {len(de_stripe)} alertas y {len(recordatorios)} recordatorios.")
         suscriptores += de_stripe
     if not suscriptores and not recordatorios:

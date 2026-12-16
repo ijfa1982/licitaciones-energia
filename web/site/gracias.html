@@ -5,25 +5,174 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Suscripción activada · Licitaciones Energía</title>
 <meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <link rel="icon" href="img/icono-192.png">
 <link rel="stylesheet" href="fuentes.css">
 <link rel="stylesheet" href="estilos.css">
 <script src="config.js"></script>
+<style>
+  .alerta-form { display: grid; gap: 22px; margin-top: 18px; }
+  .alerta-caja { border: 1px solid var(--junta); border-radius: 10px; padding: 18px; background: var(--chapa); display: grid; gap: 16px; }
+  .alerta-caja h2 { margin: 0; font-size: 1.15rem; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+  .alerta-caja fieldset { border: 0; padding: 0; margin: 0; }
+  .alerta-caja legend { font-weight: 600; margin-bottom: 8px; }
+  .opciones { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; }
+  .opciones label { display: flex; gap: 8px; align-items: flex-start; font-size: .95rem; }
+  .campo label { display: block; font-weight: 600; margin-bottom: 6px; color: var(--tinta); }
+  #alertas { display: grid; gap: 16px; }
+  .campo input { width: 100%; max-width: 420px; padding: 10px 12px; border: 1px solid var(--junta); border-radius: 8px; font: inherit; background: var(--hormigon); color: var(--tinta); box-sizing: border-box; }
+  .ayuda { color: var(--acero); font-size: .9rem; margin: 4px 0 0; }
+  .quitar { background: none; border: 0; color: var(--oxido); cursor: pointer; font: inherit; text-decoration: underline; }
+  .aviso-ok { border-left: 4px solid #2E8B57; background: var(--chapa); padding: 12px 16px; border-radius: 6px; }
+  .aviso-error { border-left: 4px solid var(--oxido); background: var(--chapa); padding: 12px 16px; border-radius: 6px; }
+  .acciones-form { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+</style>
 </head>
 <body>
 <header class="barra"><a class="marca" href="./"><img src="img/icono-192.png" alt="" width="28" height="28"><span>Licitaciones Energía</span></a></header>
 <main class="legal">
-  <h1>Pago recibido. Falta un paso: configurar tu alerta</h1>
-  <p>Dinos qué licitaciones quieres recibir y activamos tu alerta en menos de 24 horas laborables. El primer email te llegará a la mañana siguiente.</p>
-  <p><a class="boton boton-primario" id="configurar" href="#">Configurar mi alerta por email</a></p>
-  <p>Si prefieres, responde al email de confirmación de Stripe con los mismos datos.</p>
+  <div id="sin-enlace">
+    <h1>Pago recibido. Falta un paso: configurar tu alerta</h1>
+    <p>Dinos qué licitaciones quieres recibir y activamos tu alerta. El primer email te llegará a la mañana siguiente.</p>
+    <p><a class="boton boton-primario" id="configurar" href="#">Configurar mi alerta por email</a></p>
+    <p>Si prefieres, responde al email de confirmación de Stripe con los mismos datos.</p>
+  </div>
+
+  <div id="con-enlace" hidden>
+    <h1 id="titulo">Configura tu alerta</h1>
+    <p id="intro">Elige qué licitaciones quieres recibir cada mañana. Puedes cambiarlo cuando quieras con el enlace que llega al pie de cada alerta.</p>
+    <p id="estado" aria-live="polite">Cargando tu suscripción…</p>
+    <form id="formulario" class="alerta-form" hidden>
+      <div class="campo">
+        <label for="email">Correo donde quieres recibir las alertas</label>
+        <input id="email" type="email" required autocomplete="email">
+      </div>
+      <div id="alertas"></div>
+      <div class="acciones-form">
+        <button class="boton boton-primario" type="submit">Guardar mi alerta</button>
+        <button class="boton" type="button" id="otra" hidden>Añadir otra alerta</button>
+      </div>
+      <p class="ayuda">Si no marcas ningún sector o comunidad, recibirás todos. Facturas, forma de pago y baja: <a id="portal" href="#">portal de cliente</a>.</p>
+    </form>
+  </div>
 </main>
 <script>
+(function () {
+  "use strict";
   const C = window.CONFIG || {};
+  const API = "https://arcaslab.es/api/licitaciones/alerta";
+  const q = new URLSearchParams(location.search);
+  const sesion = q.get("session_id"), s = q.get("s"), t = q.get("t");
+
+  // Sin enlace: como antes, por correo
   const cuerpo = encodeURIComponent("Email donde quiero recibir las alertas:\nEmpresa:\nNIF (para la factura):\nSectores (fotovoltaica, alumbrado, climatización, recarga, instalaciones eléctricas, suministro, eficiencia, renovables, consultoría):\nComunidades autónomas:\nImporte mínimo:\nPalabras clave (opcional):\n");
   const a = document.getElementById("configurar");
   if (C.emailContacto) a.href = `mailto:${C.emailContacto}?subject=${encodeURIComponent("Configurar mi alerta")}&body=${cuerpo}`;
   else a.hidden = true;
+  if (!sesion && !(s && t)) return;
+
+  document.getElementById("sin-enlace").hidden = true;
+  document.getElementById("con-enlace").hidden = false;
+  if (C.portalClientes) document.getElementById("portal").href = C.portalClientes;
+
+  const estado = document.getElementById("estado");
+  const form = document.getElementById("formulario");
+  const caja = document.getElementById("alertas");
+  const otra = document.getElementById("otra");
+  let datos = null;
+
+  function el(tag, attrs, texto) {
+    const e = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => e.setAttribute(k, v));
+    if (texto != null) e.textContent = texto;
+    return e;
+  }
+  function casillas(nombre, opciones, marcadas, i) {
+    const fs = el("fieldset"); fs.appendChild(el("legend", null, nombre));
+    const g = el("div", { class: "opciones" });
+    opciones.forEach((o, j) => {
+      const id = `${nombre}-${i}-${j}`.replace(/\s/g, "");
+      const l = el("label", { for: id });
+      const c = el("input", { type: "checkbox", id, value: o });
+      c.checked = (marcadas || []).includes(o);
+      l.appendChild(c); l.appendChild(document.createTextNode(o)); g.appendChild(l);
+    });
+    fs.appendChild(g); return fs;
+  }
+  function anadir(al) {
+    const i = caja.children.length;
+    const d = el("div", { class: "alerta-caja" });
+    const h = el("h2", null, datos.max > 1 ? `Alerta ${i + 1}` : "Tu alerta");
+    if (i > 0) { const b = el("button", { type: "button", class: "quitar" }, "Quitar"); b.onclick = () => { d.remove(); renumerar(); }; h.appendChild(b); }
+    d.appendChild(h);
+    d.appendChild(casillas("Sectores", datos.sectores, al.sectores, i));
+    d.appendChild(casillas("Comunidades autónomas", datos.comunidades, al.comunidades, i));
+    const m = el("div", { class: "campo" }); m.appendChild(el("label", { for: "min" + i }, "Importe mínimo (€, sin IVA)"));
+    const mi = el("input", { id: "min" + i, type: "number", min: "0", step: "1000", inputmode: "numeric" }); mi.value = al.minimo || "";
+    m.appendChild(mi); d.appendChild(m);
+    const p = el("div", { class: "campo" }); p.appendChild(el("label", { for: "pal" + i }, "Palabras clave (opcional, separadas por comas)"));
+    const pi = el("input", { id: "pal" + i, type: "text", maxlength: "300" }); pi.value = (al.palabras || []).join(", ");
+    p.appendChild(pi); p.appendChild(el("p", { class: "ayuda" }, "Solo recibirás las licitaciones cuyo título contenga alguna. Déjalo vacío para no filtrar por palabras."));
+    d.appendChild(p);
+    caja.appendChild(d); renumerar();
+  }
+  function renumerar() {
+    [...caja.children].forEach((d, i) => { if (datos.max > 1) d.querySelector("h2").firstChild.textContent = `Alerta ${i + 1}`; });
+    otra.hidden = caja.children.length >= datos.max;
+  }
+  function leer() {
+    return [...caja.children].map((d) => {
+      const [fsS, fsC] = d.querySelectorAll("fieldset");
+      return {
+        sectores: [...fsS.querySelectorAll("input:checked")].map((c) => c.value),
+        comunidades: [...fsC.querySelectorAll("input:checked")].map((c) => c.value),
+        minimo: parseInt(d.querySelector('input[type="number"]').value, 10) || 0,
+        palabras: d.querySelector('input[type="text"]').value.split(",").map((x) => x.trim()).filter(Boolean),
+      };
+    });
+  }
+  function mostrar(d) {
+    datos = d;
+    // Enlace privado y estable: se guarda en la barra de direcciones para poder volver
+    history.replaceState(null, "", `${location.pathname}?s=${encodeURIComponent(d.s)}&t=${encodeURIComponent(d.t)}`);
+    document.getElementById("titulo").textContent = d.alertas.length ? "Tu alerta" : "Pago recibido. Configura tu alerta";
+    document.getElementById("email").value = d.email || "";
+    caja.textContent = "";
+    (d.alertas.length ? d.alertas : [{}]).forEach(anadir);
+    estado.textContent = d.viva ? (d.alertas.length ? "Puedes cambiarla y guardar." : "")
+      : "Tu suscripción no está activa: no recibirás alertas hasta que la reactives.";
+    form.hidden = false;
+  }
+  otra.onclick = () => anadir({});
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    estado.className = ""; estado.textContent = "Guardando…";
+    try {
+      const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ s: datos.s, t: datos.t, email: document.getElementById("email").value, alertas: leer() }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Error");
+      mostrar(d);
+      estado.className = "aviso-ok";
+      estado.textContent = "Guardado. Recibirás las licitaciones nuevas cada mañana. Guarda esta página en favoritos para cambiar tu alerta cuando quieras.";
+    } catch (err) {
+      estado.className = "aviso-error";
+      estado.textContent = "No se ha podido guardar: " + err.message + ". Si sigue fallando, escríbenos a " + (C.emailContacto || "soporte@arcaslab.es") + ".";
+    }
+  };
+  const url = sesion ? `${API}?session_id=${encodeURIComponent(sesion)}` : `${API}?s=${encodeURIComponent(s)}&t=${encodeURIComponent(t)}`;
+  fetch(url).then(async (r) => {
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "Error");
+    mostrar(d);
+  }).catch((err) => {
+    estado.className = "aviso-error";
+    estado.textContent = (err.message === "pendiente de configurar"
+      ? "Estamos activando la configuración automática. Mientras tanto, "
+      : "No hemos podido abrir tu suscripción (" + err.message + "). ") +
+      "Escríbenos a " + (C.emailContacto || "soporte@arcaslab.es") + " con tus sectores, comunidades e importe mínimo y la activamos nosotros.";
+  });
+})();
 </script>
 </body>
 </html>

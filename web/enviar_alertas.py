@@ -10,7 +10,11 @@ Los suscriptores se guardan en el secreto SUSCRIPTORES de GitHub (nunca en el re
 "comunicacion"; ver web/verticales.py). Los suscriptores "empresa" reciben además, los lunes, el ranking completo
 de empresas adjudicatarias en CSV. Una lista vacía o un filtro ausente significa "todo".
 
-Variables: SMTP_HOST, SMTP_PORT (465), SMTP_USER, SMTP_PASS, REMITENTE.
+Con STRIPE_KEY, además, se leen solos los clientes de Stripe: cada suscripción activa o en prueba con
+metadatos proyecto=licitaciones y sus alertas (alerta1…alerta5, que el cliente guarda en gracias.html a través
+de arcaslab.es/api/licitaciones/alerta). Quien cancela deja de recibir avisos sin hacer nada más.
+
+Variables: SMTP_HOST, SMTP_PORT (465), SMTP_USER, SMTP_PASS, REMITENTE, STRIPE_KEY (opcional).
 Lee web/privado/<vertical>/nuevas_hoy.json y ranking_completo.json.
 Con --prueba no envía nada: escribe los correos en web/privado/correos/.
 """
@@ -26,7 +30,9 @@ import json
 import os
 import smtplib
 import ssl
-from datetime import date
+import urllib.parse
+import urllib.request
+from datetime import date, datetime, timezone
 from email.message import EmailMessage
 
 from src.filtros import normalizar
@@ -58,7 +64,84 @@ def filtrar(licitaciones: list[dict], s: dict) -> list[dict]:
     return salida
 
 
-def cuerpo_html(nombre: str, lista: list[dict], url_web: str) -> str:
+PORTAL_CLIENTES = "https://billing.stripe.com/p/login/eVq14n0SwcAa859bPB0VO00"
+VIVAS = {"active", "trialing", "past_due"}
+
+
+def _stripe_get(clave: str, ruta: str, params: dict) -> dict:
+    url = "https://api.stripe.com/v1/" + ruta + "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {clave}"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def suscripciones_stripe(clave: str) -> list[dict]:
+    """Todas las suscripciones de la cuenta (paginando). Se filtran después por estado y metadatos."""
+    salida, params = [], {"status": "all", "limit": 100}
+    while True:
+        d = _stripe_get(clave, "subscriptions", params)
+        salida += d.get("data", [])
+        if not d.get("has_more"):
+            return salida
+        params["starting_after"] = d["data"][-1]["id"]
+
+
+def url_gestion(url_web: str, sub_id: str, token: str) -> str:
+    return f"{url_web}/gracias.html?" + urllib.parse.urlencode({"s": sub_id, "t": token})
+
+
+def suscriptores_de_stripe(subs: list[dict], url_vertical, hoy: date | None = None) -> tuple[list[dict], list[dict]]:
+    """Convierte las suscripciones en suscriptores (uno por alerta) y en recordatorios para quien aún no la ha
+    configurado (se avisa el día 1 y el día 3 después de contratar)."""
+    hoy = hoy or date.today()
+    suscriptores, recordatorios = [], []
+    for sub in subs:
+        m = sub.get("metadata") or {}
+        if m.get("proyecto") != "licitaciones" or sub.get("status") not in VIVAS or not m.get("token"):
+            continue
+        vertical = m.get("vertical") or "energia"
+        gestion = url_gestion(url_vertical(vertical), sub["id"], m["token"])
+        alertas = []
+        for i in range(1, 6):
+            try:
+                if m.get(f"alerta{i}"):
+                    alertas.append(json.loads(m[f"alerta{i}"]))
+            except ValueError:
+                print(f"Alerta {i} mal guardada en {sub['id']}", file=sys.stderr)
+        if not m.get("email"):
+            continue
+        if not alertas:
+            dias = (hoy - datetime.fromtimestamp(sub.get("created", 0), timezone.utc).date()).days
+            if dias in (1, 3):
+                recordatorios.append({"email": m["email"], "vertical": vertical, "gestion": gestion})
+            continue
+        for a in alertas:
+            suscriptores.append({"email": m["email"], "nombre": "", "plan": m.get("plan") or "pro", "vertical": vertical,
+                                 "sectores": a.get("sectores") or [], "comunidades": a.get("comunidades") or [],
+                                 "presupuestoMinimo": a.get("minimo") or None, "palabras": a.get("palabras") or [],
+                                 "gestion": gestion})
+    return suscriptores, recordatorios
+
+
+def pie_html(url_web: str, gestion: str | None) -> str:
+    if gestion:
+        return (f'<p style="color:#4a5563;font-size:13px">Puedes ver todas las abiertas en <a href="{url_web}">{url_web}</a>.<br>'
+                f'<a href="{html.escape(gestion)}" style="color:#4a5563">Cambiar mi alerta</a> · '
+                f'<a href="{PORTAL_CLIENTES}" style="color:#4a5563">Facturas o baja</a></p>')
+    return (f'<p style="color:#4a5563;font-size:13px">Puedes ver todas las abiertas en <a href="{url_web}">{url_web}</a>. '
+            f'Para cambiar tus filtros o darte de baja, responde a este correo.</p>')
+
+
+def recordatorio_html(gestion: str) -> str:
+    return ('<div style="font-family:Arial,sans-serif;color:#1b2430;max-width:640px">'
+            '<p>Hola:</p><p>Tu suscripción está activa, pero aún no nos has dicho qué licitaciones quieres recibir.</p>'
+            f'<p><a href="{html.escape(gestion)}" style="display:inline-block;background:#2456a6;color:#fff;padding:12px 18px;'
+            'border-radius:8px;text-decoration:none;font-weight:600">Configurar mi alerta</a></p>'
+            '<p style="color:#4a5563;font-size:13px">Es un minuto: sectores, comunidades, importe mínimo y palabras clave. '
+            'A la mañana siguiente recibirás las nuevas.</p></div>')
+
+
+def cuerpo_html(nombre: str, lista: list[dict], url_web: str, gestion: str | None = None) -> str:
     filas = []
     for r in lista:
         plazo = r.get("fechaLimite") or "sin fecha"
@@ -73,11 +156,10 @@ def cuerpo_html(nombre: str, lista: list[dict], url_web: str) -> str:
         )
     return (
         f'<div style="font-family:Arial,sans-serif;color:#1b2430;max-width:640px">'
-        f'<p>Hola {html.escape(nombre or "")}:</p>'
+        f'<p>Hola{(" " + html.escape(nombre)) if nombre else ""}:</p>'
         f'<p>Hoy hay <b>{len(lista)}</b> {"licitación nueva que encaja" if len(lista) == 1 else "licitaciones nuevas que encajan"} con tu alerta.</p>'
         f'<table style="width:100%;border-collapse:collapse">{"".join(filas)}</table>'
-        f'<p style="color:#4a5563;font-size:13px">Puedes ver todas las abiertas en <a href="{url_web}">{url_web}</a>. '
-        f'Para cambiar tus filtros o darte de baja, responde a este correo.</p></div>'
+        f'{pie_html(url_web, gestion)}</div>'
     )
 
 
@@ -97,11 +179,17 @@ def main() -> None:
     ap.add_argument("--prueba", action="store_true")
     args = ap.parse_args()
 
+    from web.verticales import VERTICALES, url_vertical
+
     suscriptores = json.loads(os.environ.get("SUSCRIPTORES") or "[]")
-    if not suscriptores:
+    recordatorios = []
+    if os.environ.get("STRIPE_KEY"):
+        de_stripe, recordatorios = suscriptores_de_stripe(suscripciones_stripe(os.environ["STRIPE_KEY"].strip()), url_vertical)
+        print(f"Stripe: {len(de_stripe)} alertas y {len(recordatorios)} recordatorios.")
+        suscriptores += de_stripe
+    if not suscriptores and not recordatorios:
         print("Sin suscriptores: no se envía nada.")
         return
-    from web.verticales import VERTICALES, url_vertical
 
     datos = {}
     for clave in VERTICALES:
@@ -138,10 +226,20 @@ def main() -> None:
                          f"{n} licitaciones {tema} nuevas para ti") if lista
                         else "Ranking semanal de empresas adjudicatarias")
         m.set_content(m["Subject"] + ". Abre el correo en HTML para verlas.")
-        m.add_alternative(cuerpo_html(s.get("nombre", ""), lista, url_web), subtype="html")
+        m.add_alternative(cuerpo_html(s.get("nombre", ""), lista, url_web, s.get("gestion")), subtype="html")
         if adjuntar:
             m.add_attachment(ranking_csv(ranking), maintype="text", subtype="csv",
                              filename=f"ranking-adjudicatarios-{date.today().isoformat()}.csv")
+        mensajes.append(m)
+
+    for r in recordatorios:
+        nombre_web = VERTICALES.get(r["vertical"], VERTICALES["energia"])["config"]["nombre"]
+        m = EmailMessage()
+        m["From"] = re.sub(r"^[^<]*<", f"{nombre_web} <", remitente_base) if "<" in remitente_base else remitente_base
+        m["To"] = r["email"]
+        m["Subject"] = "Configura tu alerta de licitaciones"
+        m.set_content("Configura tu alerta: " + r["gestion"])
+        m.add_alternative(recordatorio_html(r["gestion"]), subtype="html")
         mensajes.append(m)
 
     if args.prueba:
@@ -162,7 +260,7 @@ def main() -> None:
         srv.login(usuario, clave)
         for m in mensajes:
             srv.send_message(m)
-    print(f"Enviados {len(mensajes)} correos a {len(suscriptores)} suscriptores.")
+    print(f"Enviados {len(mensajes)} correos ({len(suscriptores)} alertas, {len(recordatorios)} recordatorios).")
 
 
 if __name__ == "__main__":

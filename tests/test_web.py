@@ -155,6 +155,32 @@ class TestWeb(unittest.TestCase):
                                            "comunidades": ["Madrid"], "sectores": ["Alumbrado"]}])
         self.assertIn("10,5".encode(), csv)
 
+    def test_suscriptores_de_stripe(self):
+        from web.verticales import url_vertical
+        creada = int(datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp())
+        alerta = json.dumps({"sectores": ["Fotovoltaica y autoconsumo"], "comunidades": [], "minimo": 20000, "palabras": []})
+        subs = [
+            {"id": "sub_a", "status": "trialing", "created": creada, "metadata": {
+                "proyecto": "licitaciones", "vertical": "comunicacion", "plan": "empresa", "token": "tk",
+                "email": "a@b.es", "alerta1": alerta, "alerta2": alerta}},
+            {"id": "sub_b", "status": "canceled", "created": creada, "metadata": {
+                "proyecto": "licitaciones", "token": "tk", "email": "baja@b.es", "alerta1": alerta}},
+            {"id": "sub_c", "status": "active", "created": creada, "metadata": {
+                "proyecto": "licitaciones", "token": "tk2", "email": "nuevo@b.es"}},
+            {"id": "sub_d", "status": "active", "created": creada, "metadata": {"proyecto": "radar"}},
+        ]
+        sus, rec = enviar_alertas.suscriptores_de_stripe(subs, url_vertical, hoy=date(2026, 12, 2))
+        self.assertEqual([s["email"] for s in sus], ["a@b.es", "a@b.es"])  # una entrada por alerta, sin la cancelada
+        self.assertEqual(sus[0]["presupuestoMinimo"], 20000)
+        self.assertEqual(sus[0]["plan"], "empresa")
+        self.assertIn("/comunicacion/gracias.html?s=sub_a&t=tk", sus[0]["gestion"])
+        self.assertEqual([r["email"] for r in rec], ["nuevo@b.es"])  # sin alerta: recordatorio el día 1
+        _, rec = enviar_alertas.suscriptores_de_stripe(subs, url_vertical, hoy=date(2026, 12, 6))
+        self.assertEqual(rec, [])  # y no más allá del día 3
+        cuerpo = enviar_alertas.cuerpo_html("", [], "https://x", sus[0]["gestion"])
+        self.assertIn("Cambiar mi alerta", cuerpo)
+        self.assertIn("Hola:", cuerpo)
+
 
 if __name__ == "__main__":
     unittest.main()

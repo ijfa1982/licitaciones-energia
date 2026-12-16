@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      HAY_SUSCRIPTORES: ${{ secrets.SUSCRIPTORES != '' }}
+      HAY_SUSCRIPTORES: ${{ secrets.SUSCRIPTORES != '' || secrets.STRIPE_KEY != '' }}
       HAY_TELEGRAM: ${{ secrets.TELEGRAM_TOKEN != '' }}
     environment:
       name: github-pages
@@ -72,6 +72,7 @@ jobs:
         continue-on-error: true   # un fallo de correo no debe impedir actualizar la web
         env:
           SUSCRIPTORES: ${{ secrets.SUSCRIPTORES }}
+          STRIPE_KEY: ${{ secrets.STRIPE_KEY }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}

@@ -20,7 +20,7 @@ Pensado para **instaladores, ingenierías, ESE y comercializadoras** que no tien
 ## Cómo usarlo
 
 1. Elige los sectores y, si quieres, las comunidades autónomas.
-2. Ajusta presupuesto y días hacia atrás (2 para un aviso diario).
+2. Ajusta presupuesto y días hacia atrás (2 para un aviso diario), o pon fechas «desde» y «hasta» para sacar un periodo pasado (por ejemplo, las adjudicaciones de un mes).
 3. Ejecuta. Descarga el resultado en Excel, CSV o JSON, o conéctalo a tu correo, Google Sheets o Slack con las integraciones de Apify.
 
 Para un aviso diario: crea una **Tarea** con tu configuración, activa *"Solo nuevas o modificadas"* y prográmala cada mañana.

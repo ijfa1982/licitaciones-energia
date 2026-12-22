@@ -142,6 +142,20 @@
       "maximum": 30,
       "editor": "number"
     },
+    "fechaDesde": {
+      "title": "Desde (fecha)",
+      "type": "string",
+      "editor": "datepicker",
+      "dateType": "absolute",
+      "description": "Opcional. Devuelve las licitaciones publicadas o actualizadas desde este día (hora de Madrid), en lugar de los últimos «Días hacia atrás». Útil para sacar un periodo pasado, por ejemplo las adjudicaciones de un mes. Cuanto más largo el periodo, más tarda: la Plataforma sirve unas 5 páginas por día de publicaciones, así que sube el tiempo máximo (Timeout) de la ejecución."
+    },
+    "fechaHasta": {
+      "title": "Hasta (fecha)",
+      "type": "string",
+      "editor": "datepicker",
+      "dateType": "absolute",
+      "description": "Opcional. Último día incluido (hora de Madrid). Vacío = hasta la última publicación."
+    },
     "excluirVencidas": {
       "title": "Excluir las de plazo vencido",
       "type": "boolean",
@@ -191,10 +205,9 @@
     "maxPaginas": {
       "title": "Máximo de páginas del feed",
       "type": "integer",
-      "description": "Cada página tiene hasta 500 actualizaciones. Límite de seguridad.",
-      "default": 30,
+      "description": "Cada página tiene hasta 500 actualizaciones. Límite de seguridad. Vacío: 30 páginas, o las necesarias para llegar a la fecha «desde» si la indicas.",
       "minimum": 1,
-      "maximum": 200,
+      "maximum": 2000,
       "editor": "number",
       "sectionCaption": "Avanzado"
     }

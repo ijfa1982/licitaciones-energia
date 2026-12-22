@@ -5,11 +5,12 @@ de prefijos o de URI de namespace en el feed no rompa la extracción.
 """
 from __future__ import annotations
 
+import io
 from datetime import datetime
 from typing import Iterable, Optional
 from xml.etree.ElementTree import Element
 
-from defusedxml.ElementTree import fromstring
+from defusedxml.ElementTree import fromstring, iterparse  # noqa: F401
 
 from .catalogo import COMUNIDADES, ESTADOS, PROCEDIMIENTOS, TIPOS_CONTRATO
 
@@ -201,22 +202,35 @@ def parse_entry(entry: Element) -> Optional[dict]:
 
 
 def parse_feed(xml_bytes: bytes) -> tuple[list[dict], Optional[str], Optional[str]]:
-    """Devuelve (registros, url de la página siguiente, fecha de actualización más antigua)."""
-    root = fromstring(xml_bytes)
-    next_url = None
-    for link in _children(root, "link"):
-        if link.get("rel") == "next":
-            next_url = link.get("href")
+    """Devuelve (registros, url de la página siguiente, fecha de actualización más antigua).
 
+    Lee el XML en streaming y libera cada <entry> al procesarla: una página de la Plataforma
+    pesa ~15 MB y cargarla entera como árbol supera los 256 MB de memoria de la ejecución.
+    """
+    next_url = None
     records: list[dict] = []
     oldest: Optional[str] = None
-    for entry in _children(root, "entry"):
-        upd = _text(_child(entry, "updated"))
-        if upd and (oldest is None or upd < oldest):
-            oldest = upd
-        rec = parse_entry(entry)
-        if rec is not None:
-            records.append(rec)
+    raiz = None
+    profundidad = 0
+    for evento, el in iterparse(io.BytesIO(xml_bytes), events=("start", "end")):
+        if evento == "start":
+            if raiz is None:
+                raiz = el
+            profundidad += 1
+            continue
+        profundidad -= 1
+        nombre = _local(el.tag)
+        if profundidad == 1 and nombre == "link" and el.get("rel") == "next":
+            next_url = el.get("href")
+        elif profundidad == 1 and nombre == "entry":
+            upd = _text(_child(el, "updated"))
+            if upd and (oldest is None or upd < oldest):
+                oldest = upd
+            rec = parse_entry(el)
+            if rec is not None:
+                records.append(rec)
+            el.clear()
+            raiz.remove(el)
     return records, next_url, oldest
 
 

@@ -37,9 +37,34 @@ def ejecutar(cfg, ahora=AHORA, **kw):
             vistos_previos=kw.get("vistos_previos"),
             segundos_restantes=kw.get("segundos_restantes", lambda: None),
             cupo_restante=kw.get("cupo_restante", lambda: None),
+            desde=kw.get("desde"), hasta=kw.get("hasta"),
         )
     )
     return guardados, total, vistos, logs
+
+
+class TestPeriodo(unittest.TestCase):
+    def test_desde_hasta(self):
+        from src.catalogo import SECTORES
+        from src.filtros import Config as C
+        cfg = C(sectores=list(SECTORES), estados=["PUB", "PRE", "EV", "ADJ", "RES", "ANUL"],
+                excluir_vencidas=False, usar_palabras_clave=True)
+        todo, *_ = ejecutar(cfg, dias_atras=60)
+        fechas = sorted({g["actualizado"][:10] for g in todo})
+        self.assertGreater(len(fechas), 1)
+        corte = actor_main._fecha_madrid(fechas[-1])
+        # Solo un periodo pasado: deja fuera lo posterior y lo anterior.
+        antiguas, *_ = ejecutar(cfg, desde=actor_main._fecha_madrid(fechas[0]), hasta=corte)
+        self.assertTrue(antiguas)
+        self.assertTrue(all(g["actualizado"][:10] < fechas[-1] for g in antiguas))
+        recientes, *_ = ejecutar(cfg, desde=corte)
+        self.assertTrue(all(g["actualizado"][:10] >= fechas[-1] for g in recientes))
+        self.assertEqual(len(antiguas) + len(recientes), len(todo))
+
+    def test_fecha_no_valida(self):
+        with self.assertRaises(ValueError):
+            actor_main._fecha_madrid("31/12/2026")
+        self.assertIsNone(actor_main._fecha_madrid(""))
 
 
 class TestParser(unittest.TestCase):

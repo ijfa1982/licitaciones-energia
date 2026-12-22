@@ -17,7 +17,7 @@ Pensado para **agencias de publicidad y comunicación, productoras, organizadore
 ## Cómo usarlo
 
 1. Elige las áreas (o ninguna, para todas) y, si quieres, las comunidades autónomas.
-2. Ajusta presupuesto y días hacia atrás (2 para un aviso diario).
+2. Ajusta presupuesto y días hacia atrás (2 para un aviso diario), o pon fechas «desde» y «hasta» para sacar un periodo pasado (por ejemplo, las adjudicaciones de un mes).
 3. Ejecuta. Descarga el resultado en Excel, CSV o JSON, o conéctalo a tu correo, Google Sheets o Slack con las integraciones de Apify.
 
 ## Ejemplo de entrada

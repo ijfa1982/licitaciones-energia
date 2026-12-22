@@ -91,6 +91,8 @@ async def recorrer(
     vistos_previos: Optional[dict] = None,
     segundos_restantes: Callable[[], Optional[float]] = lambda: None,
     cupo_restante: Callable[[], Optional[int]] = lambda: None,
+    desde: Optional[datetime] = None,
+    hasta: Optional[datetime] = None,
 ) -> tuple[int, dict]:
     """Recorre las páginas de cada feed (de más reciente a más antigua) y guarda las coincidencias.
 
@@ -110,7 +112,7 @@ async def recorrer(
         url: Optional[str] = feed
         paginas = 0
         nombre_feed = feed.rsplit("/", 1)[-1]
-        limite = ahora - timedelta(days=dias_atras)
+        limite = desde or ahora - timedelta(days=dias_atras)
         while url and paginas < max_paginas and total < max_resultados:
             if not url_oficial(url):
                 log(f"URL descartada por no ser de la Plataforma oficial: {url}")
@@ -127,6 +129,7 @@ async def recorrer(
             inicio_pagina = time.monotonic()
             datos = await fetch(url)
             registros, siguiente, _ = parse_feed(datos)
+            del datos  # no tener dos páginas en memoria a la vez
             paginas += 1
             duracion_pagina = time.monotonic() - inicio_pagina
             fechas = [d for d in (parse_iso(r.get("actualizado")) for r in registros) if d]
@@ -139,7 +142,7 @@ async def recorrer(
                         f"fechaLimite={r.get('fechaLimite')} cpv={r.get('cpv')} "
                         f"titulo={(r.get('titulo') or '')[:80]!r}"
                     )
-                if fechas:
+                if fechas and desde is None:
                     # La Plataforma publica el feed con retraso (a veces varios días): el periodo pedido
                     # se cuenta desde la última actualización publicada, no desde hoy.
                     ultima = max(fechas)
@@ -165,6 +168,9 @@ async def recorrer(
                 upd = parse_iso(rec.get("actualizado"))
                 if upd and upd < limite:
                     descartes["fuera del periodo"] += 1
+                    continue
+                if hasta and upd and upd >= hasta:
+                    descartes["posterior al periodo"] += 1
                     continue
 
                 salida, motivo = evaluar(rec, cfg, hoy)
@@ -223,6 +229,17 @@ async def recorrer(
     return total, vistos
 
 
+def _fecha_madrid(valor) -> Optional[datetime]:
+    """'2026-01-01' (o con hora) -> inicio de ese día en hora de Madrid. None si viene vacío."""
+    if not valor:
+        return None
+    try:
+        d = datetime.fromisoformat(str(valor).strip()[:10])
+    except ValueError as e:
+        raise ValueError(f"Fecha no válida: {valor!r}. Usa el formato AAAA-MM-DD.") from e
+    return d.replace(tzinfo=MADRID)
+
+
 async def main() -> None:
     async with Actor:
         entrada = await Actor.get_input() or {}
@@ -242,19 +259,34 @@ async def main() -> None:
         async def guardar(lote: list[dict]) -> None:
             await Actor.push_data(lote)
 
+        desde = _fecha_madrid(entrada.get("fechaDesde"))
+        hasta = _fecha_madrid(entrada.get("fechaHasta"))
+        if hasta:
+            hasta += timedelta(days=1)  # "hasta" incluye ese día entero
+        if hasta and not desde:
+            desde = hasta - timedelta(days=int(entrada.get("diasAtras", 2)) + 1)
+        if desde and hasta and desde >= hasta:
+            raise ValueError("La fecha «desde» debe ser anterior o igual a la fecha «hasta».")
+        if desde:
+            Actor.log.info(f"Periodo pedido: desde {entrada.get('fechaDesde')} hasta "
+                           f"{entrada.get('fechaHasta') or 'la última publicación'} (fecha de actualización).")
+
         total, vistos = await recorrer(
             feeds,
             cfg,
             fetch=descargar,
             guardar=guardar,
             log=Actor.log.info,
-            max_paginas=int(entrada.get("maxPaginas", 30)),
+            # Con fecha «desde» se recorre lo necesario hasta llegar a ella (salvo límite explícito).
+            max_paginas=int(entrada.get("maxPaginas") or (2000 if desde else 30)),
             dias_atras=int(entrada.get("diasAtras", 2)),
             max_resultados=int(entrada.get("maxResultados", 1000)),
             ahora=datetime.now(timezone.utc),
             vistos_previos=vistos_previos,
             segundos_restantes=segundos_hasta_timeout,
             cupo_restante=cupo_de_pago,
+            desde=desde,
+            hasta=hasta,
         )
 
         if almacen is not None:

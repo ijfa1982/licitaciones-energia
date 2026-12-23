@@ -178,7 +178,7 @@ def historico_html(h: dict | None) -> str:
     return f'<br><span style="color:#6b5a00;font-size:13px">Este órgano, {cuando}: {", ".join(partes)}.</span>'
 
 
-def cuerpo_html(nombre: str, lista: list[dict], url_web: str, gestion: str | None = None) -> str:
+def _filas(lista: list[dict], url_web: str) -> str:
     filas = []
     for r in lista:
         plazo = r.get("fechaLimite") or "sin fecha"
@@ -192,13 +192,33 @@ def cuerpo_html(nombre: str, lista: list[dict], url_web: str, gestion: str | Non
             f'{historico_html(r.get("historico"))}'
             f'</td></tr>'
         )
-    return (
-        f'<div style="font-family:Arial,sans-serif;color:#1b2430;max-width:640px">'
-        f'<p>Hola{(" " + html.escape(nombre)) if nombre else ""}:</p>'
-        f'<p>Hoy hay <b>{len(lista)}</b> {"licitación nueva que encaja" if len(lista) == 1 else "licitaciones nuevas que encajan"} con tu alerta.</p>'
-        f'<table style="width:100%;border-collapse:collapse">{"".join(filas)}</table>'
-        f'{pie_html(url_web, gestion)}</div>'
-    )
+    return f'<table style="width:100%;border-collapse:collapse">{"".join(filas)}</table>'
+
+
+def cuerpo_html(nombre: str, lista: list[dict], url_web: str, gestion: str | None = None,
+                cierran: list[dict] | None = None) -> str:
+    cierran = cierran or []
+    partes = [f'<div style="font-family:Arial,sans-serif;color:#1b2430;max-width:640px">',
+              f'<p>Hola{(" " + html.escape(nombre)) if nombre else ""}:</p>']
+    if lista:
+        partes.append(f'<p>Hoy hay <b>{len(lista)}</b> {"licitación nueva que encaja" if len(lista) == 1 else "licitaciones nuevas que encajan"} con tu alerta.</p>')
+        partes.append(_filas(lista, url_web))
+    if cierran:
+        partes.append(f'<p style="margin-top:22px"><b>⏳ {"Cierra" if len(cierran) == 1 else "Cierran"} en 3 días</b> '
+                      f'({len(cierran)} de tu alerta): última oportunidad para presentar oferta.</p>')
+        partes.append(_filas(cierran, url_web))
+    partes.append(f'{pie_html(url_web, gestion)}</div>')
+    return "".join(partes)
+
+
+def asunto(tema: str, n: int, n_cierran: int) -> str:
+    if n:
+        base = f"{n} licitación {tema} nueva para ti" if n == 1 else f"{n} licitaciones {tema} nuevas para ti"
+        return base + (f" y {n_cierran} que cierra{'' if n_cierran == 1 else 'n'} en 3 días" if n_cierran else "")
+    if n_cierran:
+        return (f"Cierra en 3 días: 1 licitación {tema} de tu alerta" if n_cierran == 1
+                else f"Cierran en 3 días: {n_cierran} licitaciones {tema} de tu alerta")
+    return "Ranking semanal de empresas adjudicatarias"
 
 
 def ranking_csv(ranking: list[dict]) -> bytes:
@@ -270,7 +290,12 @@ def main() -> None:
             with open(os.path.join(carpeta, "nuevas_hoy.json"), encoding="utf-8") as f:
                 nuevas = json.load(f)
             with open(os.path.join(carpeta, "ranking_completo.json"), encoding="utf-8") as f:
-                datos[clave] = (nuevas, json.load(f))
+                ranking_v = json.load(f)
+            cierran_v = []
+            if os.path.exists(os.path.join(carpeta, "cierran_pronto.json")):
+                with open(os.path.join(carpeta, "cierran_pronto.json"), encoding="utf-8") as f:
+                    cierran_v = json.load(f)
+            datos[clave] = (nuevas, ranking_v, cierran_v)
     remitente_base = os.environ.get("REMITENTE") or os.environ.get("SMTP_USER", "")
     es_lunes = date.today().weekday() == 0
 
@@ -280,25 +305,23 @@ def main() -> None:
         if clave not in datos:
             print(f"Suscriptor con vertical desconocida o sin datos: {clave}", file=sys.stderr)
             continue
-        nuevas, ranking = datos[clave]
+        nuevas, ranking, cierran_v = datos[clave]
         url_web = url_vertical(clave)
         tema = VERTICALES[clave]["config"]["tema"]
         # Mismo buzón, con el nombre de la web a la que está suscrito.
         remitente = re.sub(r"^[^<]*<", f'{VERTICALES[clave]["config"]["nombre"]} <', remitente_base) \
             if "<" in remitente_base else remitente_base
         lista = filtrar(nuevas, s)
+        cierran = filtrar(cierran_v, s)
         adjuntar = s.get("plan") == "empresa" and es_lunes
-        if not lista and not adjuntar:
+        if not lista and not cierran and not adjuntar:
             continue
         m = EmailMessage()
         m["From"] = remitente
         m["To"] = s["email"]
-        n = len(lista)
-        m["Subject"] = ((f"{n} licitación {tema} nueva para ti" if n == 1 else
-                         f"{n} licitaciones {tema} nuevas para ti") if lista
-                        else "Ranking semanal de empresas adjudicatarias")
+        m["Subject"] = asunto(tema, len(lista), len(cierran))
         m.set_content(m["Subject"] + ". Abre el correo en HTML para verlas.")
-        m.add_alternative(cuerpo_html(s.get("nombre", ""), lista, url_web, s.get("gestion")), subtype="html")
+        m.add_alternative(cuerpo_html(s.get("nombre", ""), lista, url_web, s.get("gestion"), cierran), subtype="html")
         if adjuntar:
             xlsx = ranking_xlsx(ranking)
             if xlsx:

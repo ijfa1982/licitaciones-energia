@@ -27,6 +27,7 @@ from src.main import MADRID, descargar, recorrer
 from src.parser import parse_iso
 
 DIAS_ADJUDICACIONES = 120   # histórico para el ranking de empresas
+DIAS_AVISO_PLAZO = 3  # aviso por correo de las que cierran en 3 días
 DIAS_PRIMERA_VEZ = 10       # cuánto se lee la primera vez, sin datos previos
 TIEMPO_MAXIMO_LECTURA = 45 * 60  # segundos; si la Plataforma va lenta se para y publica lo leído
 # La Plataforma tiene cortes de varios minutos: se reintenta durante ~20 min antes de rendirse.
@@ -237,8 +238,13 @@ def guardar_vertical(salida: str, privado: str, ahora: datetime, previos: dict, 
     publico = {"actualizado": datos["actualizado"], "abiertas": abiertas,
                "ranking": rank[:10], "empresasRanking": len(rank), "adjudicacionesAnalizadas": len(adjudicaciones),
                "nuevasHoy": len(nuevas_hoy), "inteligencia": intel}
+    # Abiertas cuyo plazo acaba dentro de DIAS_AVISO_PLAZO días (no las nuevas de hoy: ya van en la alerta).
+    ids_nuevas = {r.get("id") for r in nuevas_hoy}
+    cierran = [{**r, "historico": intel["organos"].get(r.get("organoContratacion"))} for r in abiertas
+               if r.get("id") not in ids_nuevas and dias_restantes(r.get("fechaLimite"), hoy) == DIAS_AVISO_PLAZO]
     for carpeta, nombre, contenido in ((salida, "datos.json", datos), (salida, "web.json", publico),
                                        (privado, "nuevas_hoy.json", nuevas_hoy),
+                                       (privado, "cierran_pronto.json", cierran),
                                        (privado, "ranking_completo.json", rank)):
         with open(os.path.join(carpeta, nombre), "w", encoding="utf-8") as f:
             json.dump(contenido, f, ensure_ascii=False, separators=(",", ":"))

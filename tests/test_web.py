@@ -159,6 +159,7 @@ class TestWeb(unittest.TestCase):
                 self.assertIn("abiertas", web)
                 self.assertLessEqual(len(web["ranking"]), 10)
                 self.assertTrue(os.path.exists(os.path.join(priv, vertical, "ranking_completo.json")))
+                self.assertTrue(os.path.exists(os.path.join(priv, vertical, "cierran_pronto.json")))
                 self.assertFalse(os.path.exists(os.path.join(sal, vertical, "data", "ranking_completo.json")))
             energia = json.load(open(os.path.join(sal, "energia", "data", "web.json"), encoding="utf-8"))
             self.assertTrue(energia["abiertas"])
@@ -219,6 +220,24 @@ class TestWeb(unittest.TestCase):
         cuerpo = enviar_alertas.cuerpo_html("", [], "https://x", sus[0]["gestion"])
         self.assertIn("Cambiar mi alerta", cuerpo)
         self.assertIn("Hola:", cuerpo)
+
+    def test_aviso_de_plazo(self):
+        from src.filtros import Config as Cfg
+        hoy = date(2026, 12, 23)
+        previos = {"abiertas": [
+            {"id": "p3", "titulo": "Instalación fotovoltaica en colegio", "cpv": ["09331200"], "estado": "PUB",
+             "fechaLimite": "2026-12-26"},
+            {"id": "p5", "titulo": "Instalación fotovoltaica en polideportivo", "cpv": ["09331200"], "estado": "PUB",
+             "fechaLimite": "2026-12-28"}]}
+        with tempfile.TemporaryDirectory() as d:
+            generar_datos.guardar_vertical(os.path.join(d, "s"), os.path.join(d, "p"), AHORA, previos, [], hoy, Cfg())
+            cierran = json.load(open(os.path.join(d, "p", "cierran_pronto.json"), encoding="utf-8"))
+        self.assertEqual([r["id"] for r in cierran], ["p3"])  # solo las que cierran justo en 3 días
+        cuerpo = enviar_alertas.cuerpo_html("", [], "https://x", None, cierran)
+        self.assertIn("Cierra en 3 días", cuerpo)
+        self.assertNotIn("Hoy hay", cuerpo)
+        self.assertEqual(enviar_alertas.asunto("de energía", 0, 2), "Cierran en 3 días: 2 licitaciones de energía de tu alerta")
+        self.assertEqual(enviar_alertas.asunto("de energía", 1, 1), "1 licitación de energía nueva para ti y 1 que cierra en 3 días")
 
 
 if __name__ == "__main__":

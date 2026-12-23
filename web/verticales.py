@@ -5,7 +5,7 @@ enlaces de pago. Para añadir otro sector: una entrada nueva aquí, sus producto
 """
 from src.catalogo import GRUPOS, SECTORES, SECTORES_POR_DEFECTO
 
-URL_BASE = "https://ijfa1982.github.io/licitaciones-energia"
+URL_BASE = "https://licitaciones.arcaslab.es"
 
 VERTICALES = {
     "energia": {

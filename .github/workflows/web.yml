@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  URL_WEB: https://ijfa1982.github.io/licitaciones-energia
+  URL_WEB: https://licitaciones.arcaslab.es
 
 jobs:
   comprobar:

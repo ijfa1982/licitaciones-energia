@@ -33,6 +33,6 @@ with smtplib.SMTP_SSL(os.environ["SMTP_HOST"], int(os.environ["SMTP_PORT"]), con
         m["From"], m["To"] = os.environ["REMITENTE"], subs[0]["email"]
         m["Subject"] = "Prueba de envío · Licitaciones Energía"
         m.set_content("Si lees esto en la bandeja de entrada (no en spam), las alertas diarias funcionan.\n"
-                      "https://ijfa1982.github.io/licitaciones-energia/")
+                      "https://licitaciones.arcaslab.es/")
         s.send_message(m)
         print("Correo de prueba enviado al primer suscriptor.")

@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 
 MAXIMO = 10
-URL_WEB = os.environ.get("URL_WEB", "https://ijfa1982.github.io/licitaciones-energia")
+URL_WEB = os.environ.get("URL_WEB", "https://licitaciones.arcaslab.es")
 
 
 def _euros(v) -> str:

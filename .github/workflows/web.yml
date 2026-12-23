@@ -13,6 +13,10 @@ on:
         description: "Actualizar aunque ya se haya hecho hoy (reenvía alertas)"
         type: boolean
         default: false
+      sin_avisos:
+        description: "No enviar alertas por email ni publicar en Telegram (solo actualizar la web)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,7 +62,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Instalar dependencias
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt openpyxl
       - name: Descargar licitaciones del día
         run: python -m web.generar_datos --salida web/build --privado web/privado
       - name: Generar el mapa de España
@@ -67,8 +71,10 @@ jobs:
         run: python -m web.fotos
       - name: Montar las webs de cada sector
         run: python -m web.construir
+      - name: Páginas por provincia, sector y empresa, y sitemap
+        run: python -m web.paginas
       - name: Enviar alertas a los suscriptores
-        if: ${{ env.HAY_SUSCRIPTORES == 'true' }}
+        if: ${{ env.HAY_SUSCRIPTORES == 'true' && !inputs.sin_avisos }}
         continue-on-error: true   # un fallo de correo no debe impedir actualizar la web
         env:
           SUSCRIPTORES: ${{ secrets.SUSCRIPTORES }}
@@ -80,7 +86,7 @@ jobs:
           REMITENTE: ${{ secrets.REMITENTE }}
         run: python -m web.enviar_alertas --privado web/privado
       - name: Publicar las nuevas en el canal de Telegram
-        if: ${{ env.HAY_TELEGRAM == 'true' }}
+        if: ${{ env.HAY_TELEGRAM == 'true' && !inputs.sin_avisos }}
         continue-on-error: true   # un fallo de Telegram no debe impedir actualizar la web
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}

@@ -35,6 +35,7 @@ CAMPOS_LICITACION = [
     "id", "expediente", "titulo", "estado", "organoContratacion", "comunidadAutonoma", "codigoNuts",
     "municipio", "tipoContrato", "procedimiento", "presupuestoSinIva", "valorEstimado", "fechaLimite",
     "horaLimite", "sectores", "relevancia", "urlDetalle", "actualizado", "cpv",
+    "organoNif", "duracion", "numeroLotes", "documentos",
 ]
 
 
@@ -87,7 +88,7 @@ def combinar(previos: dict, nuevos: list[dict], hoy, cfg: Optional[Config] = Non
             d = _recortar(rec)
             d["adjudicatarios"] = [
                 {"nombre": g.get("nombre"), "nif": g.get("nif"), "importe": g.get("importeSinIva"),
-                 "lote": g.get("lote")} for g in ganadores if g.get("nombre")
+                 "lote": g.get("lote"), "ofertas": g.get("ofertas")} for g in ganadores if g.get("nombre")
             ]
             if d["adjudicatarios"]:
                 adjudicaciones[clave] = d
@@ -110,6 +111,64 @@ def combinar(previos: dict, nuevos: list[dict], hoy, cfg: Optional[Config] = Non
     adj_l = sorted((r for r in adjudicaciones.values() if (r.get("actualizado") or "") >= corte),
                    key=lambda r: r.get("actualizado") or "", reverse=True)
     return abiertas_l, adj_l, nuevas_hoy
+
+
+def _mediana(valores: list[float]) -> Optional[float]:
+    v = sorted(valores)
+    if not v:
+        return None
+    m = len(v) // 2
+    return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2
+
+
+def baja(a: dict) -> Optional[float]:
+    """Rebaja sobre el presupuesto (0,18 = 18 %) de una adjudicación de un solo ganador, o None si no es fiable."""
+    gs = a.get("adjudicatarios") or []
+    pres, imp = a.get("presupuestoSinIva"), (gs[0].get("importe") if len(gs) == 1 else None)
+    if not pres or not imp or pres <= 0 or (a.get("numeroLotes") or 1) > 1:
+        return None
+    r = imp / pres
+    # Adjudicado exactamente por el presupuesto suele ser un contrato a precios unitarios (suministros):
+    # no dice nada de la rebaja, así que no cuenta.
+    return round(1 - r, 4) if 0.1 <= r < 0.999 else None
+
+
+def inteligencia(adjudicaciones: list[dict], abiertas: list[dict]) -> dict:
+    """Histórico útil para preparar ofertas: rebaja mediana, ofertas recibidas y quién gana, por órgano y sector.
+
+    Solo se publican los órganos que tienen alguna licitación abierta (lo que la web necesita).
+    """
+    def acumular(clave_de) -> dict:
+        g: dict = {}
+        for a in adjudicaciones:
+            for k in clave_de(a):
+                e = g.setdefault(k, {"n": 0, "bajas": [], "ofertas": [], "ganadores": {}})
+                e["n"] += 1
+                b = baja(a)
+                if b is not None:
+                    e["bajas"].append(b)
+                for x in a.get("adjudicatarios") or []:
+                    if x.get("ofertas"):
+                        e["ofertas"].append(x["ofertas"])
+                    nombre = x.get("nombre")
+                    if nombre:
+                        e["ganadores"][nombre] = e["ganadores"].get(nombre, 0) + 1
+        salida = {}
+        for k, e in g.items():
+            salida[k] = {
+                "n": e["n"],
+                "baja": _mediana(e["bajas"]), "nBajas": len(e["bajas"]),
+                "ofertas": _mediana(e["ofertas"]),
+                "ganadores": sorted(e["ganadores"], key=e["ganadores"].get, reverse=True)[:3],
+            }
+        return salida
+
+    organos_abiertos = {r.get("organoContratacion") for r in abiertas}
+    por_organo = acumular(lambda a: [a["organoContratacion"]] if a.get("organoContratacion") in organos_abiertos else [])
+    por_sector = acumular(lambda a: a.get("sectores") or [])
+    for e in por_sector.values():
+        e.pop("ganadores", None)  # el detalle por empresa del sector es del ranking de pago
+    return {"organos": por_organo, "sectores": por_sector}
 
 
 def ranking(adjudicaciones: list[dict]) -> list[dict]:
@@ -167,6 +226,9 @@ def guardar_vertical(salida: str, privado: str, ahora: datetime, previos: dict, 
                      cfg: Config) -> dict:
     abiertas, adjudicaciones, nuevas_hoy = combinar(previos, nuevos, hoy, cfg)
     rank = ranking(adjudicaciones)
+    intel = inteligencia(adjudicaciones, abiertas)
+    # Copia con la línea de histórico de cada licitación para el correo de alerta (no va a la web).
+    nuevas_hoy = [{**r, "historico": intel["organos"].get(r.get("organoContratacion"))} for r in nuevas_hoy]
     os.makedirs(salida, exist_ok=True)
     os.makedirs(privado, exist_ok=True)
     datos = {"actualizado": ahora.isoformat(timespec="seconds"), "abiertas": abiertas,
@@ -174,7 +236,7 @@ def guardar_vertical(salida: str, privado: str, ahora: datetime, previos: dict, 
     # Lo que carga la web: abiertas completas y solo el top 10 del ranking (el ranking completo es de pago).
     publico = {"actualizado": datos["actualizado"], "abiertas": abiertas,
                "ranking": rank[:10], "empresasRanking": len(rank), "adjudicacionesAnalizadas": len(adjudicaciones),
-               "nuevasHoy": len(nuevas_hoy)}
+               "nuevasHoy": len(nuevas_hoy), "inteligencia": intel}
     for carpeta, nombre, contenido in ((salida, "datos.json", datos), (salida, "web.json", publico),
                                        (privado, "nuevas_hoy.json", nuevas_hoy),
                                        (privado, "ranking_completo.json", rank)):

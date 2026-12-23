@@ -61,6 +61,45 @@ class TestWeb(unittest.TestCase):
         self.assertFalse(ya.debe_saltarse(madrugada, "workflow_dispatch", lambda u: ayer))
         self.assertFalse(ya.debe_saltarse(AHORA, "schedule", lambda u: ayer))
 
+    def test_inteligencia_y_excel(self):
+        def adj(org, pres, imp, ofertas, ganador):
+            return {"organoContratacion": org, "presupuestoSinIva": pres, "sectores": ["Alumbrado"],
+                    "adjudicatarios": [{"nombre": ganador, "importe": imp, "ofertas": ofertas}]}
+        lista = [adj("Ayto A", 100, 80, 4, "X"), adj("Ayto A", 200, 180, 6, "X"), adj("Ayto A", 100, 5, 1, "Y"),
+                 adj("Ayto B", 100, 90, 2, "Z")]
+        self.assertAlmostEqual(generar_datos.baja(lista[0]), 0.2)
+        self.assertIsNone(generar_datos.baja(lista[2]))  # 95 % de rebaja: dato no fiable
+        intel = generar_datos.inteligencia(lista, [{"organoContratacion": "Ayto A"}])
+        a = intel["organos"]["Ayto A"]
+        self.assertEqual((a["n"], a["nBajas"], a["ganadores"][0]), (3, 2, "X"))
+        self.assertAlmostEqual(a["baja"], 0.15)
+        self.assertNotIn("Ayto B", intel["organos"])  # sin licitaciones abiertas no se publica
+        self.assertNotIn("ganadores", intel["sectores"]["Alumbrado"])
+        self.assertIn("rebaja mediana 15 %", enviar_alertas.historico_html(a))
+        x = enviar_alertas.ranking_xlsx([{"nombre": "A", "nif": "B1", "contratos": 2, "importe": 10.5,
+                                          "comunidades": ["Madrid"], "sectores": ["Alumbrado"]}])
+        self.assertTrue(x is None or x[:2] == b"PK")
+
+    def test_paginas_seo(self):
+        import tempfile
+        from web import paginas
+        self.assertEqual(paginas.slug("Alicante/Alacant"), "alicante-alacant")
+        ab = {"id": "1", "titulo": "Luminarias LED", "organoContratacion": "Ayto", "codigoNuts": "ES300",
+              "comunidadAutonoma": "Comunidad de Madrid", "sectores": ["Alumbrado"], "fechaLimite": "2026-10-20"}
+        adj = {"id": "2", "titulo": "Placas", "organoContratacion": "Ayto", "codigoNuts": "ES300", "sectores": ["Alumbrado"],
+               "presupuestoSinIva": 100, "adjudicatarios": [{"nombre": "Empresa, S.L.", "nif": "B12345678", "importe": 80}]}
+        with tempfile.TemporaryDirectory() as t:
+            os.makedirs(os.path.join(t, "build", "energia", "data"))
+            with open(os.path.join(t, "build", "energia", "data", "datos.json"), "w") as f:
+                json.dump({"abiertas": [ab], "adjudicaciones": [adj]}, f)
+            os.makedirs(os.path.join(t, "dist"))
+            urls = paginas.generar(os.path.join(t, "dist"), os.path.join(t, "build"), HOY)
+            self.assertTrue(any(u.endswith("provincia/madrid.html") for u in urls))
+            self.assertTrue(any(u.endswith("empresa/empresa-s-l.html") for u in urls))
+            texto = open(os.path.join(t, "dist", "provincia", "madrid.html"), encoding="utf-8").read()
+            self.assertIn("Luminarias LED", texto)
+            self.assertIn("<loc>", open(os.path.join(t, "dist", "sitemap.xml")).read())
+
     def test_combinar_y_ranking(self):
         nuevos = self.leer()
         nuevos = generar_datos.reclasificar(nuevos)

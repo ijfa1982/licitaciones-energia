@@ -65,6 +65,13 @@ def _amount(el: Optional[Element]) -> Optional[float]:
         return None
 
 
+def _entero(value: Optional[str]) -> Optional[int]:
+    try:
+        return int(float(value)) if value else None
+    except ValueError:
+        return None
+
+
 def _date(value: Optional[str]) -> Optional[str]:
     """'2026-10-20' o '2026-10-20+02:00' -> '2026-10-20'."""
     if not value:
@@ -158,6 +165,7 @@ def parse_entry(entry: Element) -> Optional[dict]:
             ),
             "lote": _text(_path(result, "AwardedTenderedProject", "ProcurementProjectLotID")),
             "fechaAdjudicacion": _date(_text(_child(result, "AwardDate"))),
+            "ofertas": _entero(_text(_child(result, "ReceivedTenderQuantity"))),
         })
     winner = adjudicatarios[0]["nombre"] if adjudicatarios else None
     awarded = adjudicatarios[0]["importeSinIva"] if adjudicatarios else None

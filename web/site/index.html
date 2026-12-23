@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="fuentes.css">
 <link rel="stylesheet" href="estilos.css">
 <script src="config.js"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "53bf2b165aab45559cebba9239cb7f59"}'></script>
 </head>
 <body>
 <a class="saltar" href="#lista">Ir a las licitaciones</a>
@@ -31,6 +32,8 @@
     <h1 id="titular">Licitaciones de energía abiertas hoy en España</h1>
     <p class="entradilla">Fotovoltaica, alumbrado, climatización, puntos de recarga, instalaciones eléctricas y suministro. Sacadas cada mañana de la Plataforma de Contratación del Estado y filtradas para que no tengas que revisar miles de anuncios.</p>
     <p class="actualizado" id="actualizado">Cargando datos…</p>
+    <dl class="cifras-dia" id="cifras-dia" hidden></dl>
+    <p class="sello"><span class="sello-punto" aria-hidden="true"></span>Datos oficiales de la Plataforma de Contratación del Sector Público, revisados cada mañana a las 7:00</p>
   </div>
 </section>
 <div class="franja" aria-hidden="true"></div>
@@ -77,6 +80,7 @@
         <option value="100000">100.000 €</option><option value="500000">500.000 €</option>
       </select>
     </label>
+    <label class="campo campo-check"><input id="f-guardadas" type="checkbox"><span>Solo guardadas <b id="n-guardadas"></b></span></label>
     <label class="campo"><span>Ordenar</span>
       <select id="f-orden"><option value="plazo">Plazo más cercano</option><option value="importe">Importe mayor</option><option value="recientes">Publicadas recientemente</option></select>
     </label>
@@ -104,8 +108,24 @@
     <p class="candado">El ranking completo, con todas las empresas, NIF y sectores en Excel, llega cada lunes a los suscriptores del plan Empresa.</p>
   </section>
 
+  <section id="ejemplo" class="ejemplo" hidden>
+    <div class="ejemplo-texto">
+      <h2>Así llega tu alerta cada mañana</h2>
+      <p>Solo las licitaciones nuevas que encajan con tu sector, tu zona y tu importe, con lo que suele pasar en ese órgano: la rebaja con la que se adjudica, cuántas empresas se presentan y quién gana. Este ejemplo está hecho con las de hoy.</p>
+      <a class="boton boton-primario" href="#precios">Probar 14 días gratis</a>
+    </div>
+    <div class="correo" aria-label="Ejemplo de correo de alerta">
+      <p class="correo-cabecera"><b>De:</b> alertas@arcaslab.es<br><b>Asunto:</b> <span id="ejemplo-asunto"></span></p>
+      <ol class="correo-lista" id="ejemplo-lista"></ol>
+    </div>
+  </section>
+
   <section id="precios" class="precios">
     <h2>Planes</h2>
+    <div class="periodo" role="group" aria-label="Forma de pago" id="periodo" hidden>
+      <button type="button" data-periodo="mes" aria-pressed="true">Mensual</button>
+      <button type="button" data-periodo="anual" aria-pressed="false">Anual <small>2 meses gratis</small></button>
+    </div>
     <div class="planes">
       <article class="plan">
         <h3>Gratis</h3>
@@ -120,10 +140,11 @@
       </article>
       <article class="plan plan-destacado">
         <h3>Pro</h3>
-        <p class="precio">19 € <span>al mes + IVA</span></p>
+        <p class="precio" data-mes="19 € <span>al mes + IVA</span>" data-anual="190 € <span>al año + IVA</span>">19 € <span>al mes + IVA</span></p>
         <ul>
           <li>Todo lo del plan gratis</li>
           <li>Email cada mañana con las licitaciones nuevas de tu alerta</li>
+          <li>Con el histórico de cada órgano: rebaja habitual, ofertas que recibe y quién gana</li>
           <li>Una alerta: sectores, comunidades, importe mínimo y palabras clave</li>
           <li>14 días gratis y sin permanencia: te das de baja cuando quieras</li>
         </ul>
@@ -131,7 +152,7 @@
       </article>
       <article class="plan">
         <h3>Empresa</h3>
-        <p class="precio">49 € <span>al mes + IVA</span></p>
+        <p class="precio" data-mes="49 € <span>al mes + IVA</span>" data-anual="490 € <span>al año + IVA</span>">49 € <span>al mes + IVA</span></p>
         <ul>
           <li>Todo lo del plan Pro</li>
           <li>Hasta 5 alertas para distintos equipos o zonas</li>
@@ -156,7 +177,7 @@
 <footer class="pie">
   <p class="creditos" id="creditos"></p>
   <p>Datos: Plataforma de Contratación del Sector Público, reutilizados conforme a la Ley 37/2007. Este servicio no es oficial ni está vinculado a la Administración.</p>
-  <nav aria-label="Legal"><a href="legal.html#aviso">Aviso legal</a><a href="legal.html#privacidad">Privacidad</a><a href="legal.html#condiciones">Condiciones de contratación</a><a href="legal.html#cookies">Cookies</a></nav>
+  <nav aria-label="Legal"><a href="legal.html#aviso">Aviso legal</a><a href="legal.html#privacidad">Privacidad</a><a href="legal.html#condiciones">Condiciones de contratación</a><a href="legal.html#cookies">Cookies</a><a href="directorio.html">Directorio por provincia, sector y empresa</a></nav>
   <button id="instalar" class="boton boton-secundario" hidden>Instalar en el móvil</button>
 </footer>
 
@@ -166,7 +187,12 @@
       <a class="titulo" target="_blank" rel="noopener"></a>
       <p class="organo"></p>
       <p class="etiquetas"></p>
+      <details class="ficha">
+        <summary>Histórico del órgano, pliegos y plazo</summary>
+        <div class="ficha-cuerpo"></div>
+      </details>
     </div>
+    <button class="guardar" type="button" aria-pressed="false" title="Guardar para seguirla"><span aria-hidden="true">☆</span><span class="sr">Guardar</span></button>
     <div class="cifras">
       <p class="importe"></p>
       <div class="plazo"><span class="cable"><span class="conductor"></span></span><span class="dias"></span></div>

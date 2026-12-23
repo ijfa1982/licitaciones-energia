@@ -21,11 +21,84 @@
   const capitalizar = (t) => t.toLocaleLowerCase("es").replace(/(^|[\s\-\/(])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase("es"))
     .replace(/\b(De|Del|La|Las|Los|El|Y|I|D')\b/g, (m, x, off) => (off ? x.toLowerCase() : x));
   const municipioDe = (r) => { const t = (r.municipio || "").trim(); return t && t === t.toUpperCase() ? capitalizar(t) : t; };
+  const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const pct = (x) => `${Math.round(x * 100)} %`;
 
+  // Licitaciones guardadas por el usuario (solo en este navegador).
+  const CLAVE_GUARDADAS = `guardadas:${location.pathname.replace(/[^/]*$/, "")}`;
+  let guardadas = new Set();
+  try { guardadas = new Set(JSON.parse(localStorage.getItem(CLAVE_GUARDADAS) || "[]")); } catch (e) { /* sin almacenamiento */ }
+  const persistir = () => { try { localStorage.setItem(CLAVE_GUARDADAS, JSON.stringify([...guardadas])); } catch (e) { /* sin almacenamiento */ } };
+  const contarGuardadas = () => { const n = datos.abiertas.filter((r) => guardadas.has(r.id)).length; $("n-guardadas").textContent = n ? `(${n})` : ""; };
+
+  function historico(r) {
+    const I = datos.inteligencia || {};
+    const o = (I.organos || {})[r.organoContratacion];
+    const sec = (r.sectores || []).map((x) => (I.sectores || {})[x]).find((x) => x && x.nBajas >= 3);
+    return { o, sec };
+  }
+  function lineaHistorico(o) {
+    if (!o || !o.n) return "";
+    const partes = [];
+    if (o.baja != null && o.nBajas >= 2) partes.push(`rebaja mediana del ${pct(o.baja)}`);
+    if (o.ofertas) partes.push(`${String(o.ofertas).replace(".", ",")} ofertas de mediana`);
+    if (o.ganadores?.length) partes.push(`${o.n === 1 ? "la ganó" : "suele ganar"} ${o.ganadores[0].replace(/\.+$/, ".").replace(/\.$/, "")}`);
+    return partes.length ? `${o.n === 1 ? "En su última adjudicación" : `En sus ${o.n} adjudicaciones recientes`}: ${partes.join(", ")}.` : "";
+  }
+
+  function calendario(r) {
+    const d = (r.fechaLimite || "").replaceAll("-", "");
+    if (!d) return;
+    const h = (r.horaLimite || "").replace(":", "");
+    const inicio = h ? `DTSTART;TZID=Europe/Madrid:${d}T${h}00` : `DTSTART;VALUE=DATE:${d}`;
+    const txt = (t) => String(t || "").replace(/[\\,;]/g, (c) => "\\" + c).replace(/\n/g, " ");
+    const ics = [
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Arcas Lab//Licitaciones//ES", "BEGIN:VEVENT",
+      `UID:${txt(r.id || r.expediente)}@arcaslab.es`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`,
+      inicio, `SUMMARY:${txt("Cierra: " + r.titulo)}`, `DESCRIPTION:${txt(r.organoContratacion + " · " + (r.urlDetalle || ""))}`,
+      `URL:${txt(r.urlDetalle || "")}`,
+      "BEGIN:VALARM", "TRIGGER:-P3D", "ACTION:DISPLAY", "DESCRIPTION:Quedan 3 días para presentar la oferta", "END:VALARM",
+      "END:VEVENT", "END:VCALENDAR",
+    ].join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+    a.download = `plazo-${(r.expediente || "licitacion").replace(/[^\w-]+/g, "_")}.ics`;
+    document.body.append(a); a.click(); a.remove();
+  }
+
+  function rellenarFicha(cont, r) {
+    const { o, sec } = historico(r);
+    const filas = [
+      ["Expediente", r.expediente], ["Procedimiento", /^\d+$/.test(r.procedimiento || "") ? null : r.procedimiento], ["Duración", r.duracion],
+      ["Lotes", r.numeroLotes], ["Valor estimado", r.valorEstimado != null ? euros.format(r.valorEstimado) : null],
+      ["Fecha límite", r.fechaLimite ? `${fecha.format(new Date(r.fechaLimite + "T00:00:00"))}${r.horaLimite ? " a las " + r.horaLimite : ""}` : null],
+    ].filter(([, v]) => v != null && v !== "");
+    let h = `<dl class="ficha-datos">${filas.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+    const lo = lineaHistorico(o);
+    if (lo || sec) {
+      h += `<div class="ficha-historico"><p class="ficha-titulo">Lo que suele pasar</p>`;
+      if (lo) h += `<p><b>${esc(r.organoContratacion)}.</b> ${esc(lo)}</p>`;
+      if (o?.ganadores?.length > 1) h += `<p class="nota">Otras adjudicatarias de este órgano: ${esc(o.ganadores.slice(1).join(", "))}.</p>`;
+      if (sec) h += `<p>En el sector, la rebaja mediana es del <b>${pct(sec.baja)}</b> (${sec.nBajas} adjudicaciones con importe)${sec.ofertas ? ` y se presentan ${String(sec.ofertas).replace(".", ",")} ofertas de mediana` : ""}.</p>`;
+      h += `<p class="nota">Calculado con las adjudicaciones de los últimos meses publicadas en la Plataforma. Orientativo.</p></div>`;
+    }
+    const docs = r.documentos || [];
+    h += `<div class="ficha-acciones">`;
+    docs.slice(0, 6).forEach((d) => { h += `<a class="boton boton-secundario boton-peq" href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.tipo)}</a>`; });
+    if (r.urlDetalle) h += `<a class="boton boton-secundario boton-peq" href="${esc(r.urlDetalle)}" target="_blank" rel="noopener">Ficha oficial</a>`;
+    if (r.fechaLimite) h += `<button type="button" class="boton boton-secundario boton-peq" data-accion="ics">Añadir el plazo al calendario</button>`;
+    h += `</div>`;
+    cont.innerHTML = h;
+    cont.querySelector('[data-accion="ics"]')?.addEventListener("click", () => calendario(r));
+  }
+
+  let periodo = "mes";
   function enlacesPlanes() {
+    const anual = periodo === "anual";
+    document.querySelectorAll(".precio[data-mes]").forEach((p) => { p.innerHTML = anual ? p.dataset.anual : p.dataset.mes; });
     document.querySelectorAll("[data-plan]").forEach((a) => {
       const plan = a.dataset.plan;
-      const stripe = plan === "pro" ? C.stripePro : C.stripeEmpresa;
+      const stripe = plan === "pro" ? (anual ? C.stripeProAnual : C.stripePro) : (anual ? C.stripeEmpresaAnual : C.stripeEmpresa);
       if (stripe) { a.href = stripe; return; }
       const asunto = encodeURIComponent(`Alta plan ${plan === "pro" ? "Pro" : "Empresa"}`);
       const cuerpo = encodeURIComponent("Hola, quiero darme de alta.\n\nEmpresa:\nNIF:\nSectores que me interesan:\nComunidades:\nImporte mínimo:\nPalabras clave (opcional):\n");
@@ -50,7 +123,9 @@
     const municipio = $("f-municipio").value;
     const minimo = Number($("f-importe").value) || 0;
     const orden = $("f-orden").value;
+    const soloGuardadas = $("f-guardadas").checked;
     const lista = datos.abiertas.filter((r) => {
+      if (soloGuardadas && !guardadas.has(r.id)) return false;
       if (sector && !(r.sectores || []).includes(sector)) return false;
       if (comunidad && r.comunidadAutonoma !== comunidad) return false;
       if (tipo && r.tipoContrato !== tipo) return false;
@@ -80,6 +155,12 @@
       a.textContent = r.titulo;
       a.href = r.urlDetalle || "#";
       li.querySelector(".organo").textContent = [r.organoContratacion, r.municipio || r.comunidadAutonoma].filter(Boolean).join(", ");
+      const bg = li.querySelector(".guardar");
+      const marcar = () => { const si = guardadas.has(r.id); bg.setAttribute("aria-pressed", String(si)); bg.firstChild.textContent = si ? "★" : "☆"; bg.title = si ? "Quitar de guardadas" : "Guardar para seguirla"; };
+      marcar();
+      bg.addEventListener("click", () => { guardadas.has(r.id) ? guardadas.delete(r.id) : guardadas.add(r.id); persistir(); marcar(); contarGuardadas(); });
+      const ficha = li.querySelector(".ficha");
+      ficha.addEventListener("toggle", () => { if (ficha.open && !ficha.dataset.lleno) { rellenarFicha(ficha.querySelector(".ficha-cuerpo"), r); ficha.dataset.lleno = "1"; } });
       const et = li.querySelector(".etiquetas");
       if (r.actualizado && new Date(r.actualizado) >= refUltima) {
         et.insertAdjacentHTML("beforeend", '<span class="etiqueta etiqueta-nueva">Últimas 24 h</span>');
@@ -103,7 +184,9 @@
     });
     $("resumen").textContent = lista.length
       ? `${lista.length} ${lista.length === 1 ? "licitación" : "licitaciones"} con estos filtros.`
-      : "Ninguna licitación abierta con estos filtros. Prueba con otra comunidad o quita el importe mínimo.";
+      : $("f-guardadas").checked
+        ? "Aún no has guardado ninguna. Pulsa la estrella de una licitación para seguirla."
+        : "Ninguna licitación abierta con estos filtros. Prueba con otra comunidad o quita el importe mínimo.";
     $("mas").hidden = lista.length <= visibles;
   }
 
@@ -140,11 +223,53 @@
     rellenarSelect($("f-sector"), datos.abiertas.flatMap((r) => r.sectores || []));
     rellenarSelect($("f-comunidad"), datos.abiertas.map((r) => r.comunidadAutonoma));
     rellenarSelect($("f-tipo"), datos.abiertas.map((r) => r.tipoContrato));
-    encadenar();
+    // Comunidad → provincia → municipio: cada paso rellena las opciones del siguiente.
+    for (let i = 0; i < 3; i++) { aplicarUrl(); encadenar(); }
+    contarGuardadas();
     pintar();
     pintarSectores();
     pintarMapa();
     pintarRanking();
+    pintarCifras();
+    pintarEjemplo();
+  }
+
+  // Enlaces directos desde las páginas de provincia y sector: ?sector=…&comunidad=…&provincia=…&q=…
+  function aplicarUrl() {
+    const q = new URLSearchParams(location.search);
+    const poner = (id, v) => { if (!v) return; const sel = $(id); if (sel.tagName === "SELECT" && ![...sel.options].some((o) => o.value === v)) return; sel.value = v; };
+    poner("f-sector", q.get("sector")); poner("f-comunidad", q.get("comunidad"));
+    poner("f-provincia", q.get("provincia")); poner("f-municipio", q.get("municipio")); poner("f-texto", q.get("q"));
+  }
+
+  function pintarCifras() {
+    const total = datos.abiertas.reduce((s, r) => s + (importeDe(r) || 0), 0);
+    const millones = new Intl.NumberFormat("es-ES", { maximumFractionDigits: total >= 1e8 ? 0 : 1 }).format(total / 1e6);
+    const c = [
+      [datos.abiertas.length.toLocaleString("es-ES"), "abiertas hoy"],
+      [String(datos.nuevasHoy || 0), "nuevas desde ayer"],
+      [`${millones} M€`, "en juego, sin IVA"],
+      [(datos.adjudicacionesAnalizadas || 0).toLocaleString("es-ES"), "adjudicaciones analizadas"],
+    ];
+    const dl = $("cifras-dia");
+    dl.innerHTML = c.map(([n, t]) => `<div><dt>${esc(t)}</dt><dd>${esc(n)}</dd></div>`).join("");
+    dl.hidden = false;
+  }
+
+  function pintarEjemplo() {
+    // Las más recientes, primero las que tienen histórico del órgano (es lo que hace valiosa la alerta).
+    const conHist = (r) => (lineaHistorico(historico(r).o) ? 1 : 0);
+    const lista = datos.abiertas.filter((r) => importeDe(r))
+      .sort((a, b) => conHist(b) - conHist(a) || (b.actualizado || "").localeCompare(a.actualizado || "")).slice(0, 3);
+    if (!lista.length) return;
+    $("ejemplo-asunto").textContent = `${lista.length} licitaciones ${C.tema || "de energía"} nuevas para ti`;
+    $("ejemplo-lista").innerHTML = lista.map((r) => {
+      const lo = lineaHistorico(historico(r).o);
+      return `<li><b>${esc(r.titulo)}</b><span>${esc(r.organoContratacion)} · ${esc(r.comunidadAutonoma || "")}</span>`
+        + `<span>${euros.format(importeDe(r))} · plazo hasta ${r.fechaLimite ? esc(fecha.format(new Date(r.fechaLimite + "T00:00:00"))) : "sin fecha"}</span>`
+        + (lo ? `<span class="correo-historico">${esc(lo)}</span>` : "") + `</li>`;
+    }).join("");
+    $("ejemplo").hidden = false;
   }
 
   function opciones(sel, valores, todos) {
@@ -383,6 +508,15 @@
   $("instalar").addEventListener("click", async () => { if (!aviso) return; aviso.prompt(); await aviso.userChoice; $("instalar").hidden = true; });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
+  if (C.stripeProAnual && C.stripeEmpresaAnual) {
+    $("periodo").hidden = false;
+    $("periodo").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      periodo = b.dataset.periodo;
+      $("periodo").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      enlacesPlanes();
+    }));
+  }
+  $("f-guardadas").addEventListener("input", () => { visibles = POR_PAGINA; pintar(); });
   enlacesPlanes();
   cargar().then(cargarMapa);
   cargarCreditos();

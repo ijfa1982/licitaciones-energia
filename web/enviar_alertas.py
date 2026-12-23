@@ -161,6 +161,23 @@ def recordatorio_html(gestion: str) -> str:
             'A la mañana siguiente recibirás las nuevas.</p></div>')
 
 
+def historico_html(h: dict | None) -> str:
+    """Una línea con lo que suele pasar en ese órgano: rebaja mediana, ofertas y quién gana."""
+    if not h or not h.get("n"):
+        return ""
+    partes = []
+    if h.get("baja") is not None and h.get("nBajas", 0) >= 2:
+        partes.append(f"rebaja mediana {h['baja'] * 100:.0f} %".replace(".", ","))
+    if h.get("ofertas"):
+        partes.append(f"{h['ofertas']:g} ofertas de mediana".replace(".", ","))
+    if h.get("ganadores"):
+        partes.append(("la ganó " if h["n"] == 1 else "suele ganar ") + html.escape(h["ganadores"][0].rstrip(".")))
+    if not partes:
+        return ""
+    cuando = "en su última adjudicación" if h["n"] == 1 else f'en sus {h["n"]} adjudicaciones recientes'
+    return f'<br><span style="color:#6b5a00;font-size:13px">Este órgano, {cuando}: {", ".join(partes)}.</span>'
+
+
 def cuerpo_html(nombre: str, lista: list[dict], url_web: str, gestion: str | None = None) -> str:
     filas = []
     for r in lista:
@@ -172,6 +189,7 @@ def cuerpo_html(nombre: str, lista: list[dict], url_web: str, gestion: str | Non
             f'<span style="color:#4a5563">{html.escape(r.get("organoContratacion") or "")} · '
             f'{html.escape(r.get("comunidadAutonoma") or "")}</span><br>'
             f'<span>{_euros(r.get("presupuestoSinIva") or r.get("valorEstimado"))} · plazo hasta {plazo}</span>'
+            f'{historico_html(r.get("historico"))}'
             f'</td></tr>'
         )
     return (
@@ -191,6 +209,37 @@ def ranking_csv(ranking: list[dict]) -> bytes:
         w.writerow([e["nombre"], e["nif"], e["contratos"], str(e["importe"]).replace(".", ","),
                     ", ".join(e["comunidades"]), ", ".join(e["sectores"])])
     return ("﻿" + buf.getvalue()).encode("utf-8")
+
+
+def ranking_xlsx(ranking: list[dict]) -> bytes | None:
+    """Ranking en Excel (.xlsx) con formato: cabecera fija, filtros e importes en euros. None sin openpyxl."""
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+    except ImportError:
+        return None
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Ranking"
+    cab = ["Puesto", "Empresa", "NIF", "Contratos ganados", "Importe adjudicado (€ sin IVA)", "Comunidades", "Sectores"]
+    ws.append(cab)
+    for i, e in enumerate(ranking, 1):
+        ws.append([i, e["nombre"], e["nif"] or None, e["contratos"], e["importe"] or 0,
+                   ", ".join(e["comunidades"]), ", ".join(e["sectores"])])
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="22272D")
+        c.alignment = Alignment(vertical="center", wrap_text=True)
+    for fila in ws.iter_rows(min_row=2, min_col=5, max_col=5):
+        fila[0].number_format = '#,##0 "€"'
+    for col, ancho in zip("ABCDEFG", (8, 48, 13, 12, 18, 40, 44)):
+        ws.column_dimensions[col].width = ancho
+    ws.row_dimensions[1].height = 32
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
 
 
 def main() -> None:
@@ -251,8 +300,14 @@ def main() -> None:
         m.set_content(m["Subject"] + ". Abre el correo en HTML para verlas.")
         m.add_alternative(cuerpo_html(s.get("nombre", ""), lista, url_web, s.get("gestion")), subtype="html")
         if adjuntar:
-            m.add_attachment(ranking_csv(ranking), maintype="text", subtype="csv",
-                             filename=f"ranking-adjudicatarios-{date.today().isoformat()}.csv")
+            xlsx = ranking_xlsx(ranking)
+            if xlsx:
+                m.add_attachment(xlsx, maintype="application",
+                                 subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                 filename=f"ranking-adjudicatarios-{date.today().isoformat()}.xlsx")
+            else:
+                m.add_attachment(ranking_csv(ranking), maintype="text", subtype="csv",
+                                 filename=f"ranking-adjudicatarios-{date.today().isoformat()}.csv")
         mensajes.append(m)
 
     for r in recordatorios:

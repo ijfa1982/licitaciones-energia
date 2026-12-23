@@ -35,6 +35,8 @@ VERTICALES = {
             "tema": "de comunicación y eventos",
             "stripePro": "https://buy.stripe.com/aFa7sLfNqdEeetx8Dp0VO04",
             "stripeEmpresa": "https://buy.stripe.com/8x25kD8kYcAa99daLx0VO05",
+            "stripeProAnual": "https://buy.stripe.com/cNi3cv0SwdEe1GL06T0VO0a",
+            "stripeEmpresaAnual": "https://buy.stripe.com/bJeeVdeJm1Vw0CH7zl0VO0b",
         },
         "fotos": {
             "portada": ("Auditorium_of_the_Palacio_de_Congresos_de_Valencia.jpg", "Auditorio de un palacio de congresos"),

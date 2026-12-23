@@ -236,3 +236,71 @@ td small { display: block; color: var(--acero); }
 .ciudad:hover circle { fill: var(--senal); }
 .ciudad text { font-family: var(--display); font-weight: 700; fill: var(--grafito); }
 @media (max-width: 860px) { .detalle.vacio { display: none; } }
+
+/* --- Nivel premium: cifras del día, sello, ficha ampliada, guardadas, ejemplo de alerta y pago anual --- */
+.cifras-dia { display: flex; flex-wrap: wrap; gap: 10px 34px; margin: 22px 0 0; }
+.cifras-dia div { display: flex; flex-direction: column-reverse; }
+.cifras-dia dt { color: #AEB6BF; font-size: .9rem; }
+.cifras-dia dd { margin: 0; font: 700 2.2rem/1 var(--display); color: #fff; font-variant-numeric: tabular-nums; }
+.sello { display: flex; align-items: center; gap: 8px; margin: 18px 0 0; font-size: .88rem; color: #C9CED4; }
+.sello-punto { width: 9px; height: 9px; border-radius: 50%; background: #3FB950; box-shadow: 0 0 0 3px rgba(63,185,80,.25); }
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.licitacion { position: relative; }
+.cifras { padding-right: 34px; }
+.guardar { position: absolute; top: 12px; right: 10px; width: 34px; height: 34px; border: 0; background: none; cursor: pointer;
+  font-size: 1.45rem; line-height: 1; color: var(--acero); border-radius: 2px; }
+.guardar:hover { color: var(--tinta); }
+.guardar[aria-pressed="true"] { color: var(--senal-oscura); }
+.campo-check { display: flex; align-items: center; gap: 8px; align-self: end; padding-bottom: 8px; color: #D5DAE0; cursor: pointer; }
+.campo-check input { width: 18px; height: 18px; accent-color: var(--senal); padding: 0; }
+.campo-check b { color: var(--senal); font-weight: 600; }
+
+.ficha { margin-top: 10px; }
+.ficha summary { cursor: pointer; color: var(--acero); font-size: .9rem; font-weight: 500; width: fit-content; }
+.ficha summary:hover { color: var(--tinta); }
+.ficha[open] summary { color: var(--tinta); margin-bottom: 10px; }
+.ficha-cuerpo { display: grid; gap: 14px; padding: 14px; background: var(--hormigon); border-radius: 2px; }
+.ficha-datos { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font-size: .92rem; }
+.ficha-datos dt { color: var(--acero); }
+.ficha-datos dd { margin: 0; }
+.ficha-historico { border-left: 4px solid var(--senal); padding: 2px 0 2px 12px; }
+.ficha-historico p { margin: 0 0 6px; }
+.ficha-historico .nota { margin: 0; font-size: .85rem; }
+.ficha-titulo { font: 700 1.05rem/1.2 var(--display); text-transform: uppercase; letter-spacing: .03em; }
+.ficha-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.boton-peq { padding: 6px 12px; font-size: .95rem; }
+
+.ejemplo { display: grid; grid-template-columns: 1fr 1.15fr; gap: 36px; align-items: center; padding: 52px 0; border-top: 2px solid var(--junta); }
+.ejemplo-texto p { max-width: 52ch; color: var(--acero); margin: 0 0 20px; }
+.correo { background: var(--chapa); border-radius: 2px; box-shadow: 0 1px 0 var(--junta), 0 18px 40px -24px rgba(0,0,0,.45); overflow: hidden; }
+.correo-cabecera { margin: 0; padding: 14px 18px; background: var(--grafito); color: #D5DAE0; font-size: .9rem; line-height: 1.6; }
+.correo-cabecera b { color: #fff; }
+.correo-lista { list-style: none; margin: 0; padding: 4px 18px 10px; }
+.correo-lista li { display: grid; gap: 2px; padding: 12px 0; border-bottom: 1px solid var(--junta); font-size: .93rem; }
+.correo-lista li:last-child { border-bottom: 0; }
+.correo-lista span { color: var(--acero); }
+.correo-lista .correo-historico { color: var(--tinta); background: color-mix(in srgb, var(--senal) 18%, transparent); padding: 4px 8px; margin-top: 4px; border-radius: 2px; }
+
+.periodo { display: inline-flex; margin: 6px 0 0; border: 2px solid var(--tinta); border-radius: 2px; }
+.periodo button { border: 0; background: none; color: var(--tinta); font: 600 1rem/1 var(--display); padding: 9px 16px; cursor: pointer; letter-spacing: .03em; }
+.periodo button small { font: 500 .8rem "Barlow", sans-serif; color: var(--oxido); margin-left: 4px; }
+.periodo button[aria-pressed="true"] { background: var(--tinta); color: var(--hormigon); }
+.periodo button[aria-pressed="true"] small { color: var(--senal); }
+
+@media (max-width: 800px) {
+  .ejemplo { grid-template-columns: 1fr; gap: 22px; }
+  .cifras-dia dd { font-size: 1.8rem; }
+  .cifras { padding-right: 0; }
+  .licitacion .cuerpo { padding-right: 34px; }
+}
+
+/* Páginas por provincia, sector y empresa (sin JavaScript) */
+.seo { padding-top: 36px; padding-bottom: 48px; }
+.seo h1 { font: 700 clamp(2.2rem, 5vw, 3.6rem)/1 var(--display); text-transform: uppercase; margin: 0 0 14px; }
+.entradilla-seo { font-size: 1.1rem; max-width: 70ch; }
+.entradilla-seo a, .seo td a { text-decoration-color: var(--senal); text-decoration-thickness: 2px; }
+.seo h2 { margin-top: 36px; }
+.directorio { columns: 3 220px; gap: 24px; padding: 0; list-style: none; }
+.directorio li { break-inside: avoid; padding: 3px 0; }
+.seo td:last-child, .seo td.num { white-space: nowrap; }

@@ -310,3 +310,12 @@ td small { display: block; color: var(--acero); }
 .calculadora label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .calculadora input { width: 90px; padding: 6px 8px; font: inherit; border: 2px solid var(--tinta); border-radius: 2px; background: var(--hormigon); color: var(--tinta); }
 .calc-resultado { margin: 10px 0 0 !important; }
+
+.previstas { padding: 48px 0 8px; border-top: 2px solid var(--junta); }
+.previstas .nota { max-width: 75ch; }
+.previstas-lista { list-style: none; padding: 0; margin: 18px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.previstas-lista li { display: grid; gap: 3px; padding: 14px; background: var(--chapa); border-left: 4px solid var(--senal); border-radius: 2px; font-size: .93rem; }
+.previstas-lista a { font-weight: 600; color: var(--tinta); }
+.previstas-lista span { color: var(--acero); }
+.previstas-lista .previsto { color: var(--tinta); font-weight: 600; }
+.aviso-guardadas { grid-column: 1 / -1; margin: 0; font-size: .88rem; color: #D5DAE0; }

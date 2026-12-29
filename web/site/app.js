@@ -29,7 +29,22 @@
   const CLAVE_GUARDADAS = `guardadas:${location.pathname.replace(/[^/]*$/, "")}`;
   let guardadas = new Set();
   try { guardadas = new Set(JSON.parse(localStorage.getItem(CLAVE_GUARDADAS) || "[]")); } catch (e) { /* sin almacenamiento */ }
-  const persistir = () => { try { localStorage.setItem(CLAVE_GUARDADAS, JSON.stringify([...guardadas])); } catch (e) { /* sin almacenamiento */ } };
+  // Suscriptores: el enlace privado de su alerta (lo guarda gracias.html) permite guardar las estrellas en su
+  // suscripción, para avisarles por correo 3 días y 1 día antes de que cierren.
+  const API_ALERTA = "https://arcaslab.es/api/licitaciones/alerta";
+  let suscripcion = null;
+  try { suscripcion = JSON.parse(localStorage.getItem(`suscripcion:${location.pathname.replace(/[^/]*$/, "")}`) || "null"); } catch (e) { /* sin almacenamiento */ }
+  const cola = (id) => String(id || "").replace(/\/+$/, "").split("/").pop();
+  let envio = null;
+  function sincronizar() {
+    if (!suscripcion) return;
+    clearTimeout(envio);
+    envio = setTimeout(() => {
+      fetch(API_ALERTA, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ s: suscripcion.s, t: suscripcion.t, guardadas: [...guardadas].map(cola) }) }).catch(() => {});
+    }, 1500);
+  }
+  const persistir = () => { try { localStorage.setItem(CLAVE_GUARDADAS, JSON.stringify([...guardadas])); } catch (e) { /* sin almacenamiento */ } sincronizar(); };
   const contarGuardadas = () => { const n = datos.abiertas.filter((r) => guardadas.has(r.id)).length; $("n-guardadas").textContent = n ? `(${n})` : ""; };
 
   function historico(r) {
@@ -246,6 +261,18 @@
     rellenarSelect($("f-sector"), datos.abiertas.flatMap((r) => r.sectores || []));
     rellenarSelect($("f-comunidad"), datos.abiertas.map((r) => r.comunidadAutonoma));
     rellenarSelect($("f-tipo"), datos.abiertas.map((r) => r.tipoContrato));
+    // Guardadas en otro dispositivo con la misma suscripción
+    if (suscripcion) {
+      fetch(`${API_ALERTA}?s=${encodeURIComponent(suscripcion.s)}&t=${encodeURIComponent(suscripcion.t)}`)
+        .then((r) => (r.ok ? r.json() : null)).then((d) => {
+          if (!d) return;
+          const remotas = new Set(d.guardadas || []);
+          const antes = guardadas.size;
+          datos.abiertas.forEach((r) => { if (remotas.has(cola(r.id))) guardadas.add(r.id); });
+          if (guardadas.size !== antes) { try { localStorage.setItem(CLAVE_GUARDADAS, JSON.stringify([...guardadas])); } catch (e) { /* */ } contarGuardadas(); pintar(); }
+          $("aviso-guardadas").hidden = false;
+        }).catch(() => {});
+    }
     // Comunidad → provincia → municipio: cada paso rellena las opciones del siguiente.
     for (let i = 0; i < 3; i++) { aplicarUrl(); encadenar(); }
     contarGuardadas();
@@ -255,6 +282,18 @@
     pintarRanking();
     pintarCifras();
     pintarEjemplo();
+    pintarPrevistas();
+  }
+
+  function pintarPrevistas() {
+    const lista = datos.previstas || [];
+    if (!lista.length) return;
+    const mes = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric" });
+    $("previstas-lista").innerHTML = lista.map((p) => `<li><a href="${esc(p.urlDetalle || "#")}" target="_blank" rel="noopener">${esc(p.titulo)}</a>`
+      + `<span>${esc(p.organoContratacion)} · ${esc(p.comunidadAutonoma || "")}${p.adjudicatarios?.length ? " · hoy lo tiene " + esc(p.adjudicatarios[0]) : ""}</span>`
+      + `<span class="previsto">Vence ${p.finOrigen === "publicado" ? "en" : "hacia"} ${esc(mes.format(new Date(p.finContrato + "T00:00:00")))}${p.importeAdjudicado ? " · " + euros.format(p.importeAdjudicado) : ""}</span></li>`).join("");
+    $("previstas-total").textContent = (datos.previstasTotal || lista.length).toLocaleString("es-ES");
+    $("previstas").hidden = false;
   }
 
   // Enlaces directos desde las páginas de provincia y sector: ?sector=…&comunidad=…&provincia=…&q=…

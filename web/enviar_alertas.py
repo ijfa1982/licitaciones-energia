@@ -32,7 +32,7 @@ import smtplib
 import ssl
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 
 from src.filtros import normalizar
@@ -135,11 +135,15 @@ def suscriptores_de_stripe(subs: list[dict], url_vertical, hoy: date | None = No
             if dias in (1, 3):
                 recordatorios.append({"email": m["email"], "vertical": vertical, "gestion": gestion})
             continue
-        for a in alertas:
+        seguir = [x for x in (m.get("seguir") or "").split("|") if x]
+        guardadas = [x for x in (m.get("guardadas") or "").split("|") if x]
+        for i, a in enumerate(alertas):
             suscriptores.append({"email": m["email"], "nombre": "", "plan": m.get("plan") or "pro", "vertical": vertical,
                                  "sectores": a.get("sectores") or [], "comunidades": a.get("comunidades") or [],
                                  "presupuestoMinimo": a.get("minimo") or None, "palabras": a.get("palabras") or [],
-                                 "gestion": gestion})
+                                 "gestion": gestion,
+                                 # Empresas seguidas y guardadas son de la suscripción: van solo con su primera alerta.
+                                 "seguir": seguir if i == 0 else [], "guardadas": guardadas if i == 0 else []})
     return suscriptores, recordatorios
 
 
@@ -178,6 +182,52 @@ def historico_html(h: dict | None) -> str:
     return f'<br><span style="color:#6b5a00;font-size:13px">Este órgano, {cuando}: {", ".join(partes)}.</span>'
 
 
+def _cola_id(r: dict) -> str:
+    """Número final del id de la Plataforma (lo que guarda la web al marcar la estrella)."""
+    return str(r.get("id") or "").rstrip("/").rsplit("/", 1)[-1]
+
+
+def de_seguidas(adjudicadas: list[dict], seguir: list[str]) -> list[dict]:
+    """Adjudicaciones nuevas ganadas por alguna empresa seguida (por NIF exacto o nombre contenido)."""
+    claves = [normalizar(x).upper() for x in seguir if x.strip()]
+    salida = []
+    for a in adjudicadas:
+        for g in a.get("adjudicatarios") or []:
+            nif = (g.get("nif") or "").upper().replace("-", "")
+            nombre = normalizar(g.get("nombre") or "").upper()
+            if any(c == nif or (len(c) >= 4 and c in nombre) for c in claves):
+                salida.append({**a, "ganador": g})
+                break
+    return salida
+
+
+def _filas_ganadas(lista: list[dict], url_web: str) -> str:
+    filas = []
+    for a in lista:
+        g = a["ganador"]
+        filas.append(
+            f'<tr><td style="padding:10px 0;border-bottom:1px solid #d9dee5">'
+            f'<b>{html.escape(g.get("nombre") or "")}</b> ha ganado '
+            f'<a href="{html.escape(a.get("urlDetalle") or url_web)}" style="color:#2456a6">{html.escape(a.get("titulo") or "")}</a><br>'
+            f'<span style="color:#4a5563">{html.escape(a.get("organoContratacion") or "")} · '
+            f'{_euros(g.get("importe"))} (presupuesto {_euros(a.get("presupuestoSinIva"))})</span></td></tr>')
+    return f'<table style="width:100%;border-collapse:collapse">{"".join(filas)}</table>'
+
+
+def _filas_previstas(lista: list[dict], url_web: str) -> str:
+    filas = []
+    for p in lista:
+        filas.append(
+            f'<tr><td style="padding:10px 0;border-bottom:1px solid #d9dee5">'
+            f'<a href="{html.escape(p.get("urlDetalle") or url_web)}" style="color:#2456a6;font-weight:600">'
+            f'{html.escape(p.get("titulo") or "")}</a><br>'
+            f'<span style="color:#4a5563">{html.escape(p.get("organoContratacion") or "")} · '
+            f'{html.escape(p.get("comunidadAutonoma") or "")} · hoy lo tiene {html.escape(", ".join(p.get("adjudicatarios") or []) or "—")}</span><br>'
+            f'<span>Vence {"el " if p.get("finOrigen") == "publicado" else "hacia el "}{p.get("finContrato")}: '
+            f'nueva licitación probable desde {p.get("relicitacion")[:7]}</span></td></tr>')
+    return f'<table style="width:100%;border-collapse:collapse">{"".join(filas)}</table>'
+
+
 def _filas(lista: list[dict], url_web: str) -> str:
     filas = []
     for r in lista:
@@ -196,7 +246,8 @@ def _filas(lista: list[dict], url_web: str) -> str:
 
 
 def cuerpo_html(nombre: str, lista: list[dict], url_web: str, gestion: str | None = None,
-                cierran: list[dict] | None = None) -> str:
+                cierran: list[dict] | None = None, guardadas: list[dict] | None = None,
+                ganadas: list[dict] | None = None, previstas: list[dict] | None = None) -> str:
     cierran = cierran or []
     partes = [f'<div style="font-family:Arial,sans-serif;color:#1b2430;max-width:640px">',
               f'<p>Hola{(" " + html.escape(nombre)) if nombre else ""}:</p>']
@@ -207,6 +258,17 @@ def cuerpo_html(nombre: str, lista: list[dict], url_web: str, gestion: str | Non
         partes.append(f'<p style="margin-top:22px"><b>⏳ {"Cierra" if len(cierran) == 1 else "Cierran"} en 3 días</b> '
                       f'({len(cierran)} de tu alerta): última oportunidad para presentar oferta.</p>')
         partes.append(_filas(cierran, url_web))
+    if guardadas:
+        partes.append(f'<p style="margin-top:22px"><b>★ Tus guardadas</b>: plazo a punto de acabar.</p>')
+        partes.append(_filas(guardadas, url_web))
+    if ganadas:
+        partes.append(f'<p style="margin-top:22px"><b>👁 Empresas que sigues</b>: {len(ganadas)} '
+                      f'{"adjudicación nueva" if len(ganadas) == 1 else "adjudicaciones nuevas"}.</p>')
+        partes.append(_filas_ganadas(ganadas, url_web))
+    if previstas:
+        partes.append(f'<p style="margin-top:22px"><b>🔁 Se volverán a licitar</b>: contratos de tu alerta que vencen en los '
+                      f'próximos 6 meses. Prepárate antes de que salgan.</p>')
+        partes.append(_filas_previstas(previstas, url_web))
     partes.append(f'{pie_html(url_web, gestion)}</div>')
     return "".join(partes)
 
@@ -291,11 +353,14 @@ def main() -> None:
                 nuevas = json.load(f)
             with open(os.path.join(carpeta, "ranking_completo.json"), encoding="utf-8") as f:
                 ranking_v = json.load(f)
-            cierran_v = []
-            if os.path.exists(os.path.join(carpeta, "cierran_pronto.json")):
-                with open(os.path.join(carpeta, "cierran_pronto.json"), encoding="utf-8") as f:
-                    cierran_v = json.load(f)
-            datos[clave] = (nuevas, ranking_v, cierran_v)
+            def opcional(nombre: str) -> list:
+                ruta = os.path.join(carpeta, nombre)
+                if not os.path.exists(ruta):
+                    return []
+                with open(ruta, encoding="utf-8") as f:
+                    return json.load(f)
+            datos[clave] = (nuevas, ranking_v, opcional("cierran_pronto.json"), opcional("plazos.json"),
+                            opcional("adjudicadas_hoy.json"), opcional("previstas.json"))
     remitente_base = os.environ.get("REMITENTE") or os.environ.get("SMTP_USER", "")
     es_lunes = date.today().weekday() == 0
 
@@ -305,7 +370,7 @@ def main() -> None:
         if clave not in datos:
             print(f"Suscriptor con vertical desconocida o sin datos: {clave}", file=sys.stderr)
             continue
-        nuevas, ranking, cierran_v = datos[clave]
+        nuevas, ranking, cierran_v, plazos_v, adjudicadas_v, previstas_v = datos[clave]
         url_web = url_vertical(clave)
         tema = VERTICALES[clave]["config"]["tema"]
         # Mismo buzón, con el nombre de la web a la que está suscrito.
@@ -313,15 +378,25 @@ def main() -> None:
             if "<" in remitente_base else remitente_base
         lista = filtrar(nuevas, s)
         cierran = filtrar(cierran_v, s)
+        mias = set(s.get("guardadas") or [])
+        ya = {r.get("id") for r in lista + cierran}
+        guardadas = [r for r in plazos_v if _cola_id(r) in mias and r.get("id") not in ya]
+        ganadas = de_seguidas(adjudicadas_v, s.get("seguir") or [])
+        hasta = (date.today() + timedelta(days=183)).isoformat()
+        previstas = [p for p in filtrar(previstas_v, s) if p.get("finContrato", "") <= hasta][:15] if es_lunes else []
         adjuntar = s.get("plan") == "empresa" and es_lunes
-        if not lista and not cierran and not adjuntar:
+        if not lista and not cierran and not guardadas and not ganadas and not previstas and not adjuntar:
             continue
         m = EmailMessage()
         m["From"] = remitente
         m["To"] = s["email"]
-        m["Subject"] = asunto(tema, len(lista), len(cierran))
+        m["Subject"] = asunto(tema, len(lista), len(cierran)) if (lista or cierran) else (
+            f"Tus guardadas: {len(guardadas)} cierra{'' if len(guardadas) == 1 else 'n'} pronto" if guardadas
+            else f"Empresas que sigues: {len(ganadas)} adjudicaci{'ón' if len(ganadas) == 1 else 'ones'} nueva{'' if len(ganadas) == 1 else 's'}"
+            if ganadas else f"Resumen semanal de licitaciones {tema}")
         m.set_content(m["Subject"] + ". Abre el correo en HTML para verlas.")
-        m.add_alternative(cuerpo_html(s.get("nombre", ""), lista, url_web, s.get("gestion"), cierran), subtype="html")
+        m.add_alternative(cuerpo_html(s.get("nombre", ""), lista, url_web, s.get("gestion"), cierran,
+                                      guardadas, ganadas, previstas), subtype="html")
         if adjuntar:
             xlsx = ranking_xlsx(ranking)
             if xlsx:

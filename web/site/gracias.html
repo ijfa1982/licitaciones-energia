@@ -48,6 +48,11 @@
         <input id="email" type="email" required autocomplete="email">
       </div>
       <div id="alertas"></div>
+      <div class="campo">
+        <label for="seguir">Empresas que quieres seguir (NIF o nombre, separadas por comas)</label>
+        <input id="seguir" type="text" maxlength="600" placeholder="B12345678, Instalaciones Ejemplo">
+        <p class="ayuda" id="seguir-ayuda">Te avisamos cuando ganen un contrato.</p>
+      </div>
       <div class="acciones-form">
         <button class="boton boton-primario" type="submit">Guardar mi alerta</button>
         <button class="boton" type="button" id="otra" hidden>Añadir otra alerta</button>
@@ -137,6 +142,10 @@
     history.replaceState(null, "", `${location.pathname}?s=${encodeURIComponent(d.s)}&t=${encodeURIComponent(d.t)}`);
     document.getElementById("titulo").textContent = d.alertas.length ? "Tu alerta" : "Pago recibido. Configura tu alerta";
     document.getElementById("email").value = d.email || "";
+    document.getElementById("seguir").value = (d.seguir || []).join(", ");
+    document.getElementById("seguir-ayuda").textContent = `Te avisamos cuando ganen un contrato. Hasta ${d.maxSeguir || 3} empresas${d.plan === "empresa" ? "" : " (20 con el plan Empresa)"}.`;
+    // Para que la estrella de la web guarde las licitaciones en tu suscripción y te avise de su plazo
+    try { localStorage.setItem(`suscripcion:${location.pathname.replace(/[^/]*$/, "")}`, JSON.stringify({ s: d.s, t: d.t })); } catch (e) { /* sin almacenamiento */ }
     caja.textContent = "";
     (d.alertas.length ? d.alertas : [{}]).forEach(anadir);
     estado.textContent = d.viva ? (d.alertas.length ? "Puedes cambiarla y guardar." : "")
@@ -149,7 +158,8 @@
     estado.className = ""; estado.textContent = "Guardando…";
     try {
       const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ s: datos.s, t: datos.t, email: document.getElementById("email").value, alertas: leer() }) });
+        body: JSON.stringify({ s: datos.s, t: datos.t, email: document.getElementById("email").value, alertas: leer(),
+          seguir: document.getElementById("seguir").value.split(",").map((x) => x.trim()).filter(Boolean) }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Error");
       mostrar(d);

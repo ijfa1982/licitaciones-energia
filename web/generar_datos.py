@@ -16,8 +16,9 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from src.catalogo import FEED_LICITACIONES
@@ -36,7 +37,7 @@ CAMPOS_LICITACION = [
     "id", "expediente", "titulo", "estado", "organoContratacion", "comunidadAutonoma", "codigoNuts",
     "municipio", "tipoContrato", "procedimiento", "presupuestoSinIva", "valorEstimado", "fechaLimite",
     "horaLimite", "sectores", "relevancia", "urlDetalle", "actualizado", "cpv",
-    "organoNif", "duracion", "numeroLotes", "documentos",
+    "organoNif", "duracion", "numeroLotes", "documentos", "finContrato",
 ]
 
 
@@ -89,7 +90,8 @@ def combinar(previos: dict, nuevos: list[dict], hoy, cfg: Optional[Config] = Non
             d = _recortar(rec)
             d["adjudicatarios"] = [
                 {"nombre": g.get("nombre"), "nif": g.get("nif"), "importe": g.get("importeSinIva"),
-                 "lote": g.get("lote"), "ofertas": g.get("ofertas")} for g in ganadores if g.get("nombre")
+                 "lote": g.get("lote"), "ofertas": g.get("ofertas"), "fecha": g.get("fechaAdjudicacion")}
+                for g in ganadores if g.get("nombre")
             ]
             if d["adjudicatarios"]:
                 adjudicaciones[clave] = d
@@ -184,6 +186,59 @@ def inteligencia(adjudicaciones: list[dict], abiertas: list[dict]) -> dict:
     return {"organos": por_organo, "sectores": por_sector}
 
 
+MESES_PREVISION = 24      # ventana de contratos que vencen y se volverán a licitar
+MESES_ANTELACION = 3      # las Administraciones suelen licitar el relevo unos meses antes del fin
+_UNIDADES = {"DAY": 1 / 30.44, "MON": 1, "ANN": 12}
+
+
+def _sumar_meses(d: date, meses: float) -> date:
+    total = d.year * 12 + (d.month - 1) + int(round(meses))
+    return date(total // 12, total % 12 + 1, min(d.day, 28))
+
+
+def fin_estimado(a: dict) -> tuple[Optional[date], str]:
+    """Fin del contrato adjudicado: el publicado o, si no, fecha de adjudicación (o de publicación) + duración."""
+    if a.get("finContrato"):
+        try:
+            return date.fromisoformat(a["finContrato"][:10]), "publicado"
+        except ValueError:
+            pass
+    m = re.match(r"^\s*([\d.,]+)\s*(DAY|MON|ANN)\s*$", a.get("duracion") or "")
+    if not m:
+        return None, ""
+    meses = float(m.group(1).replace(",", ".")) * _UNIDADES[m.group(2)]
+    if not 1 <= meses <= 120:
+        return None, ""
+    fechas = [g.get("fecha") for g in a.get("adjudicatarios") or [] if g.get("fecha")]
+    base = min(fechas) if fechas else (a.get("actualizado") or "")[:10]
+    try:
+        return _sumar_meses(date.fromisoformat(base[:10]), meses), "estimado"
+    except ValueError:
+        return None, ""
+
+
+def previstas(adjudicaciones: list[dict], hoy: date) -> list[dict]:
+    """Contratos adjudicados que vencen en los próximos MESES_PREVISION meses: se volverán a licitar."""
+    limite = _sumar_meses(hoy, MESES_PREVISION)
+    salida = []
+    for a in adjudicaciones:
+        fin, origen = fin_estimado(a)
+        if not fin or not hoy <= fin <= limite:
+            continue
+        gs = a.get("adjudicatarios") or []
+        salida.append({
+            "id": a.get("id"), "titulo": a.get("titulo"), "organoContratacion": a.get("organoContratacion"),
+            "comunidadAutonoma": a.get("comunidadAutonoma"), "codigoNuts": a.get("codigoNuts"),
+            "sectores": a.get("sectores") or [], "presupuestoSinIva": a.get("presupuestoSinIva"),
+            "importeAdjudicado": sum(g.get("importe") or 0 for g in gs) or None,
+            "adjudicatarios": [g.get("nombre") for g in gs if g.get("nombre")][:3],
+            "finContrato": fin.isoformat(), "finOrigen": origen,
+            "relicitacion": _sumar_meses(fin, -MESES_ANTELACION).isoformat(), "urlDetalle": a.get("urlDetalle"),
+        })
+    salida.sort(key=lambda x: x["finContrato"])
+    return salida
+
+
 def ranking(adjudicaciones: list[dict]) -> list[dict]:
     """Empresas que más contratos de energía ganan (agrupadas por NIF o, si falta, por nombre)."""
     grupos: dict[str, dict] = {}
@@ -242,6 +297,17 @@ def guardar_vertical(salida: str, privado: str, ahora: datetime, previos: dict, 
     intel = inteligencia(adjudicaciones, abiertas)
     # Copia con la línea de histórico de cada licitación para el correo de alerta (no va a la web).
     nuevas_hoy = [{**r, "historico": intel["organos"].get(r.get("organoContratacion"))} for r in nuevas_hoy]
+    previas = previstas(adjudicaciones, hoy)
+    # Adjudicaciones que no estaban ayer: para avisar a quien sigue a esa empresa.
+    ids_previas = {a.get("id") for a in previos.get("adjudicaciones", [])}
+    adjudicadas_hoy = [a for a in adjudicaciones if a.get("id") not in ids_previas] if ids_previas else []
+    # Plazos a 3 y a 1 día, para avisar de las licitaciones que el suscriptor ha guardado con la estrella.
+    plazos = [{"id": r.get("id"), "titulo": r.get("titulo"), "organoContratacion": r.get("organoContratacion"),
+               "comunidadAutonoma": r.get("comunidadAutonoma"), "presupuestoSinIva": r.get("presupuestoSinIva"),
+               "valorEstimado": r.get("valorEstimado"), "fechaLimite": r.get("fechaLimite"),
+               "horaLimite": r.get("horaLimite"), "urlDetalle": r.get("urlDetalle"),
+               "dias": dias_restantes(r.get("fechaLimite"), hoy)}
+              for r in abiertas if dias_restantes(r.get("fechaLimite"), hoy) in (1, 3)]
     os.makedirs(salida, exist_ok=True)
     os.makedirs(privado, exist_ok=True)
     datos = {"actualizado": ahora.isoformat(timespec="seconds"), "abiertas": abiertas,
@@ -249,7 +315,9 @@ def guardar_vertical(salida: str, privado: str, ahora: datetime, previos: dict, 
     # Lo que carga la web: abiertas completas y solo el top 10 del ranking (el ranking completo es de pago).
     publico = {"actualizado": datos["actualizado"], "abiertas": abiertas,
                "ranking": rank[:10], "empresasRanking": len(rank), "adjudicacionesAnalizadas": len(adjudicaciones),
-               "nuevasHoy": len(nuevas_hoy), "inteligencia": intel}
+               "nuevasHoy": len(nuevas_hoy), "inteligencia": intel,
+               # Muestra de contratos que vencen pronto (la lista completa y filtrada va en el correo de pago).
+               "previstas": previas[:8], "previstasTotal": len(previas)}
     # Abiertas cuyo plazo acaba dentro de DIAS_AVISO_PLAZO días (no las nuevas de hoy: ya van en la alerta).
     ids_nuevas = {r.get("id") for r in nuevas_hoy}
     cierran = [{**r, "historico": intel["organos"].get(r.get("organoContratacion"))} for r in abiertas
@@ -259,7 +327,10 @@ def guardar_vertical(salida: str, privado: str, ahora: datetime, previos: dict, 
     for carpeta, nombre, contenido in ((privado, ARCHIVO_HISTORIAL, datos), (salida, "web.json", publico),
                                        (privado, "nuevas_hoy.json", nuevas_hoy),
                                        (privado, "cierran_pronto.json", cierran),
-                                       (privado, "ranking_completo.json", rank)):
+                                       (privado, "ranking_completo.json", rank),
+                                       (privado, "previstas.json", previas),
+                                       (privado, "adjudicadas_hoy.json", adjudicadas_hoy),
+                                       (privado, "plazos.json", plazos)):
         with open(os.path.join(carpeta, nombre), "w", encoding="utf-8") as f:
             json.dump(contenido, f, ensure_ascii=False, separators=(",", ":"))
     return {"abiertas": len(abiertas), "nuevas": len(nuevas_hoy), "adjudicaciones": len(adjudicaciones),

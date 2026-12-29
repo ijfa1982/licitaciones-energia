@@ -81,6 +81,7 @@
       </select>
     </label>
     <label class="campo campo-check"><input id="f-guardadas" type="checkbox"><span>Solo guardadas <b id="n-guardadas"></b></span></label>
+    <p class="aviso-guardadas" id="aviso-guardadas" hidden>★ Tus guardadas están en tu suscripción: te avisamos por correo 3 días y 1 día antes de que cierren.</p>
     <label class="campo"><span>Ordenar</span>
       <select id="f-orden"><option value="plazo">Plazo más cercano</option><option value="importe">Importe mayor</option><option value="recientes">Publicadas recientemente</option></select>
     </label>
@@ -106,6 +107,12 @@
       </table>
     </div>
     <p class="candado">El ranking completo, con todas las empresas, NIF y sectores en Excel, llega cada lunes a los suscriptores del plan Empresa.</p>
+  </section>
+
+  <section id="previstas" class="previstas" hidden>
+    <h2>Se volverán a licitar</h2>
+    <p class="nota">Contratos ya adjudicados que vencen en los próximos meses: el órgano tendrá que volver a licitarlos. Llevamos <b id="previstas-total"></b> detectados. Los suscriptores reciben cada lunes los de su sector y su zona, para preparar la oferta antes de que se publique.</p>
+    <ol class="previstas-lista" id="previstas-lista"></ol>
   </section>
 
   <section id="ejemplo" class="ejemplo" hidden>
@@ -146,6 +153,9 @@
           <li>Email cada mañana con las licitaciones nuevas de tu alerta</li>
           <li>Con el histórico de cada órgano: rebaja habitual, ofertas que recibe y quién gana</li>
           <li>Una alerta: sectores, comunidades, importe mínimo y palabras clave</li>
+          <li>Aviso antes de que cierren las licitaciones que guardas con la estrella</li>
+          <li>Cada lunes, los contratos de tu zona que vencen y se volverán a licitar</li>
+          <li>Sigue a 3 empresas: te avisamos cuando ganen un contrato</li>
           <li>14 días gratis y sin permanencia: te das de baja cuando quieras</li>
         </ul>
         <a class="boton boton-primario" data-plan="pro" href="#">Empezar con Pro</a>
@@ -157,6 +167,7 @@
           <li>Todo lo del plan Pro</li>
           <li>Hasta 5 alertas para distintos equipos o zonas</li>
           <li>Ranking completo de empresas adjudicatarias en Excel, cada lunes</li>
+          <li>Sigue a 20 empresas competidoras o socias</li>
           <li>14 días gratis y factura a nombre de tu empresa</li>
         </ul>
         <a class="boton boton-secundario" data-plan="empresa" href="#">Empezar con Empresa</a>

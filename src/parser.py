@@ -147,6 +147,7 @@ def parse_entry(entry: Element) -> Optional[dict]:
     type_code = _text(_child(pp, "TypeCode"))
     proc_code = _text(_child(tp, "ProcedureCode"))
     duration = _child(_child(pp, "PlannedPeriod"), "DurationMeasure")
+    fin_contrato = _date(_text(_child(_child(pp, "PlannedPeriod"), "EndDate")))
 
     adjudicatarios = []
     for result in _children(cfs, "TenderResult"):
@@ -196,6 +197,7 @@ def parse_entry(entry: Element) -> Optional[dict]:
         "duracion": (
             f"{_text(duration)} {duration.get('unitCode', '')}".strip() if _text(duration) else None
         ),
+        "finContrato": fin_contrato,
         "fechaLimite": end_date,
         "horaLimite": end_time,
         "numeroLotes": len(_children(cfs, "ProcurementProjectLot")) or None,

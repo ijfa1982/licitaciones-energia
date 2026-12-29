@@ -100,6 +100,24 @@ class TestWeb(unittest.TestCase):
             self.assertIn("Luminarias LED", texto)
             self.assertIn("<loc>", open(os.path.join(t, "dist", "sitemap.xml")).read())
 
+    def test_seguir_guardadas_y_previstas(self):
+        adj = [{"id": "u/1", "titulo": "Alumbrado", "organoContratacion": "Ayto", "presupuestoSinIva": 100,
+                "adjudicatarios": [{"nombre": "Luces del Norte, S.L.", "nif": "B11111111", "importe": 80}]},
+               {"id": "u/2", "titulo": "Placas", "adjudicatarios": [{"nombre": "Otra SA", "nif": "A2", "importe": 5}]}]
+        self.assertEqual(len(enviar_alertas.de_seguidas(adj, ["b11111111"])), 1)
+        self.assertEqual(len(enviar_alertas.de_seguidas(adj, ["luces del norte"])), 1)
+        self.assertEqual(enviar_alertas.de_seguidas(adj, ["SA"]), [])  # demasiado corto para buscar por nombre
+        self.assertEqual(enviar_alertas._cola_id({"id": "https://x/licitacionesPerfilContratante/21088070"}), "21088070")
+        prev = generar_datos.previstas([{"id": "u/3", "titulo": "Fotovoltaica", "duracion": "12 MON",
+                                         "adjudicatarios": [{"nombre": "X", "importe": 9, "fecha": "2026-03-01"}]},
+                                        {"id": "u/4", "duracion": "5 ANN", "actualizado": "2026-01-01"}], HOY)
+        self.assertEqual([p["id"] for p in prev], ["u/3"])  # la de 5 años vence fuera de la ventana
+        self.assertEqual(prev[0]["relicitacion"], "2026-12-01")
+        cuerpo = enviar_alertas.cuerpo_html("", [], "https://w", None, [], [{"titulo": "G", "fechaLimite": "2026-10-11"}],
+                                            [{**adj[0], "ganador": adj[0]["adjudicatarios"][0]}], prev)
+        for texto in ("Tus guardadas", "Empresas que sigues", "Se volverán a licitar", "Luces del Norte"):
+            self.assertIn(texto, cuerpo)
+
     def test_combinar_y_ranking(self):
         nuevos = self.leer()
         nuevos = generar_datos.reclasificar(nuevos)

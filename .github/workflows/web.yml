@@ -55,7 +55,7 @@ jobs:
       HAY_TELEGRAM: ${{ secrets.TELEGRAM_TOKEN != '' }}
     environment:
       name: github-pages
-      url: ${{ steps.despliegue.outputs.page_url }}
+      url: ${{ steps.despliegue.outputs.page_url || steps.despliegue2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -109,5 +109,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist
+      # GitHub a veces no encuentra el artefacto recién subido («Found 0 artifact(s)»): se reintenta una vez.
       - id: despliegue
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Esperar antes de reintentar la publicación
+        if: ${{ steps.despliegue.outcome == 'failure' }}
+        run: sleep 60
+      - id: despliegue2
+        if: ${{ steps.despliegue.outcome == 'failure' }}
         uses: actions/deploy-pages@v4

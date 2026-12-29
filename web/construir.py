@@ -77,7 +77,9 @@ def construir(build: str = "web/build", dist: str = "web/dist") -> None:
         for origen, sub in ((os.path.join(build, clave, "data"), "data"),
                             (os.path.join(build, clave, "fotos"), os.path.join("img", "fotos"))):
             if os.path.isdir(origen):
-                shutil.copytree(origen, os.path.join(destino, sub), dirs_exist_ok=True)
+                # datos.json (histórico con NIF) no se publica nunca, aunque quede en la carpeta de trabajo.
+                shutil.copytree(origen, os.path.join(destino, sub), dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns("datos.json", "historial.json"))
         if os.path.exists(os.path.join(build, "mapa.json")):
             os.makedirs(os.path.join(destino, "data"), exist_ok=True)
             shutil.copy(os.path.join(build, "mapa.json"), os.path.join(destino, "data", "mapa.json"))

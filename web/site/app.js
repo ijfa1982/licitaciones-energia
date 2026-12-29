@@ -15,14 +15,15 @@
     const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
     return Math.round((new Date(iso + "T00:00:00") - hoy) / 86400000);
   };
-  const importeDe = (r) => r.presupuestoSinIva ?? r.valorEstimado ?? null;
+  // 0 € suele ser un contrato sin importe fijo (precios unitarios o ingresos para la Administración).
+  const importeDe = (r) => r.presupuestoSinIva || r.valorEstimado || null;
   const PROV = window.PROVINCIAS || {};
   const provinciaDe = (r) => r.provincia || PROV[(r.codigoNuts || "").slice(0, 5)] || "";
   const capitalizar = (t) => t.toLocaleLowerCase("es").replace(/(^|[\s\-\/(])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase("es"))
     .replace(/\b(De|Del|La|Las|Los|El|Y|I|D')\b/g, (m, x, off) => (off ? x.toLowerCase() : x));
   const municipioDe = (r) => { const t = (r.municipio || "").trim(); return t && t === t.toUpperCase() ? capitalizar(t) : t; };
   const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const pct = (x) => `${Math.round(x * 100)} %`;
+  const pct = (x) => `${Math.round(x * 100)}\u00a0%`;
 
   // Licitaciones guardadas por el usuario (solo en este navegador).
   const CLAVE_GUARDADAS = `guardadas:${location.pathname.replace(/[^/]*$/, "")}`;
@@ -80,6 +81,13 @@
       if (lo) h += `<p><b>${esc(r.organoContratacion)}.</b> ${esc(lo)}</p>`;
       if (o?.ganadores?.length > 1) h += `<p class="nota">Otras adjudicatarias de este órgano: ${esc(o.ganadores.slice(1).join(", "))}.</p>`;
       if (sec) h += `<p>En el sector, la rebaja mediana es del <b>${pct(sec.baja)}</b> (${sec.nBajas} adjudicaciones con importe)${sec.ofertas ? ` y se presentan ${String(sec.ofertas).replace(".", ",")} ofertas de mediana` : ""}.</p>`;
+      const ref = o?.bajaP25 != null ? o : sec?.bajaP25 != null ? sec : null;
+      if (ref && importeDe(r)) {
+        h += `<div class="calculadora"><p class="ficha-titulo">Calcula tu oferta</p>`
+          + `<p>Las ofertas ganadoras ${ref === o ? "de este órgano" : "del sector"} rebajaron entre el <b>${pct(ref.bajaP25)}</b> y el <b>${pct(ref.bajaP75)}</b> sobre el presupuesto (la mitad central de ${ref.nBajas} adjudicaciones).</p>`
+          + `<label>Tu rebaja <input type="number" min="0" max="80" step="0.5" value="${Math.round(ref.baja * 1000) / 10}" data-calc> %</label>`
+          + `<p class="calc-resultado" aria-live="polite"></p></div>`;
+      }
       h += `<p class="nota">Calculado con las adjudicaciones de los últimos meses publicadas en la Plataforma. Orientativo.</p></div>`;
     }
     const docs = r.documentos || [];
@@ -90,6 +98,21 @@
     h += `</div>`;
     cont.innerHTML = h;
     cont.querySelector('[data-accion="ics"]')?.addEventListener("click", () => calendario(r));
+    const calc = cont.querySelector("[data-calc]");
+    if (calc) {
+      const { o: oo, sec: ss } = historico(r);
+      const ref = oo?.bajaP25 != null ? oo : ss;
+      const salida = cont.querySelector(".calc-resultado");
+      const actualizar = () => {
+        const b = Math.min(80, Math.max(0, parseFloat(calc.value) || 0)) / 100;
+        const zona = b < ref.bajaP25 ? "por debajo de lo habitual: más margen, menos opciones si el precio pesa mucho"
+          : b > ref.bajaP75 ? "por encima de lo habitual: revisa costes y el umbral de oferta anormalmente baja del pliego"
+          : "dentro de lo habitual en las ofertas ganadoras";
+        salida.innerHTML = `Ofertarías <b>${euros.format(importeDe(r) * (1 - b))}</b> sin IVA. Rebaja ${zona}.`;
+      };
+      calc.addEventListener("input", actualizar);
+      actualizar();
+    }
   }
 
   let periodo = "mes";

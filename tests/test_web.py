@@ -89,11 +89,11 @@ class TestWeb(unittest.TestCase):
         adj = {"id": "2", "titulo": "Placas", "organoContratacion": "Ayto", "codigoNuts": "ES300", "sectores": ["Alumbrado"],
                "presupuestoSinIva": 100, "adjudicatarios": [{"nombre": "Empresa, S.L.", "nif": "B12345678", "importe": 80}]}
         with tempfile.TemporaryDirectory() as t:
-            os.makedirs(os.path.join(t, "build", "energia", "data"))
-            with open(os.path.join(t, "build", "energia", "data", "datos.json"), "w") as f:
+            os.makedirs(os.path.join(t, "privado", "energia"))
+            with open(os.path.join(t, "privado", "energia", "historial.json"), "w") as f:
                 json.dump({"abiertas": [ab], "adjudicaciones": [adj]}, f)
             os.makedirs(os.path.join(t, "dist"))
-            urls = paginas.generar(os.path.join(t, "dist"), os.path.join(t, "build"), HOY)
+            urls = paginas.generar(os.path.join(t, "dist"), os.path.join(t, "privado"), HOY)
             self.assertTrue(any(u.endswith("provincia/madrid.html") for u in urls))
             self.assertTrue(any(u.endswith("empresa/empresa-s-l.html") for u in urls))
             texto = open(os.path.join(t, "dist", "provincia", "madrid.html"), encoding="utf-8").read()

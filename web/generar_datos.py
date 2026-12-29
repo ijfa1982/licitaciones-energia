@@ -114,6 +114,15 @@ def combinar(previos: dict, nuevos: list[dict], hoy, cfg: Optional[Config] = Non
     return abiertas_l, adj_l, nuevas_hoy
 
 
+def _percentil(valores: list[float], q: float) -> Optional[float]:
+    v = sorted(valores)
+    if not v:
+        return None
+    i = (len(v) - 1) * q
+    lo, hi = int(i), min(int(i) + 1, len(v) - 1)
+    return round(v[lo] + (v[hi] - v[lo]) * (i - lo), 4)
+
+
 def _mediana(valores: list[float]) -> Optional[float]:
     v = sorted(valores)
     if not v:
@@ -159,6 +168,9 @@ def inteligencia(adjudicaciones: list[dict], abiertas: list[dict]) -> dict:
             salida[k] = {
                 "n": e["n"],
                 "baja": _mediana(e["bajas"]), "nBajas": len(e["bajas"]),
+                # Mitad central de las rebajas ganadoras (con 4 o más datos): el rango para fijar el precio.
+                "bajaP25": _percentil(e["bajas"], .25) if len(e["bajas"]) >= 4 else None,
+                "bajaP75": _percentil(e["bajas"], .75) if len(e["bajas"]) >= 4 else None,
                 "ofertas": _mediana(e["ofertas"]),
                 "ganadores": sorted(e["ganadores"], key=e["ganadores"].get, reverse=True)[:3],
             }
@@ -242,7 +254,9 @@ def guardar_vertical(salida: str, privado: str, ahora: datetime, previos: dict, 
     ids_nuevas = {r.get("id") for r in nuevas_hoy}
     cierran = [{**r, "historico": intel["organos"].get(r.get("organoContratacion"))} for r in abiertas
                if r.get("id") not in ids_nuevas and dias_restantes(r.get("fechaLimite"), hoy) == DIAS_AVISO_PLAZO]
-    for carpeta, nombre, contenido in ((salida, "datos.json", datos), (salida, "web.json", publico),
+    # El histórico completo (con todas las adjudicaciones y NIF) ya no se publica: es la base del ranking de
+    # pago. Se guarda en la carpeta privada y pasa de un día a otro en la caché de GitHub Actions.
+    for carpeta, nombre, contenido in ((privado, ARCHIVO_HISTORIAL, datos), (salida, "web.json", publico),
                                        (privado, "nuevas_hoy.json", nuevas_hoy),
                                        (privado, "cierran_pronto.json", cierran),
                                        (privado, "ranking_completo.json", rank)):
@@ -250,6 +264,23 @@ def guardar_vertical(salida: str, privado: str, ahora: datetime, previos: dict, 
             json.dump(contenido, f, ensure_ascii=False, separators=(",", ":"))
     return {"abiertas": len(abiertas), "nuevas": len(nuevas_hoy), "adjudicaciones": len(adjudicaciones),
             "empresas": len(rank)}
+
+
+ARCHIVO_HISTORIAL = "historial.json"
+
+
+def cargar_previos(privado: str, clave: str, url_publica: str) -> dict:
+    """Histórico del día anterior: el de la caché privada; si no está, el que se publicaba antes en la web."""
+    ruta = os.path.join(privado, clave, ARCHIVO_HISTORIAL)
+    if os.path.exists(ruta):
+        with open(ruta, encoding="utf-8") as f:
+            return json.load(f)
+    p = _leer_json(url_publica)
+    if p:
+        print(f"{clave}: histórico recuperado de la web publicada (primera vez sin caché)")
+        return p
+    print(f"AVISO {clave}: no hay histórico previo; se empieza con los últimos {DIAS_PRIMERA_VEZ} días")
+    return {}
 
 
 def main() -> None:
@@ -266,7 +297,7 @@ def main() -> None:
     previos = {}
     dias = 2
     for clave in VERTICALES:
-        p = None if args.sin_previos else _leer_json(f"{url_vertical(clave)}/data/datos.json")
+        p = None if args.sin_previos else cargar_previos(args.privado, clave, f"{url_vertical(clave)}/data/datos.json")
         previos[clave] = p or {}
         ultima = parse_iso(p.get("actualizado")) if p else None
         # Un día de solape por el retraso con el que la Plataforma publica el feed.

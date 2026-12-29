@@ -63,8 +63,21 @@ jobs:
           python-version: "3.12"
       - name: Instalar dependencias
         run: pip install -r requirements.txt openpyxl
+      # El histórico (adjudicaciones con NIF, base del ranking de pago) no se publica: pasa de un día a
+      # otro en la caché de Actions, que no se puede descargar desde fuera del repositorio.
+      - name: Recuperar el histórico privado
+        uses: actions/cache/restore@v4
+        with:
+          path: web/privado/*/historial.json
+          key: historial-${{ github.run_id }}
+          restore-keys: historial-
       - name: Descargar licitaciones del día
         run: python -m web.generar_datos --salida web/build --privado web/privado
+      - name: Guardar el histórico privado
+        uses: actions/cache/save@v4
+        with:
+          path: web/privado/*/historial.json
+          key: historial-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Generar el mapa de España
         run: python -m web.mapa
       - name: Descargar fotos y créditos (Wikimedia Commons)

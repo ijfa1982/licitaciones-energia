@@ -18,7 +18,7 @@ from web.verticales import VERTICALES, url_vertical
 def actualizada_hoy(ahora: datetime, leer=_leer_json) -> bool:
     hoy = ahora.astimezone(MADRID).date()
     for clave in VERTICALES:
-        datos = leer(f"{url_vertical(clave)}/data/datos.json") or {}
+        datos = leer(f"{url_vertical(clave)}/data/web.json") or {}
         fecha = parse_iso(datos.get("actualizado"))
         if not fecha or fecha.astimezone(MADRID).date() != hoy:
             return False

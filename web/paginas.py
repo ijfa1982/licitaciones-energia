@@ -1,7 +1,7 @@
 """Páginas estáticas para buscadores: una por provincia, por sector y por empresa adjudicataria, más un
 directorio, sitemap.xml y robots.txt.
 
-Se generan cada día con los mismos datos que la web (web/build/<vertical>/data/datos.json) y se escriben
+Se generan cada día con el histórico privado (web/privado/<vertical>/historial.json) y se escriben
 dentro de web/dist, después de web.construir. Son HTML sin JavaScript: se indexan bien y cargan al instante.
 Cada una enlaza al buscador ya filtrado y a los planes de alerta.
 """
@@ -125,11 +125,11 @@ def resumen_adjudicaciones(adjs: list[dict]) -> str:
             f'fue del <b>{mediana * 100:.0f} %</b> ({len(bajas)} con importe comparable).</p>')
 
 
-def generar(dist: str = "web/dist", build: str = "web/build", hoy: date | None = None) -> list[str]:
+def generar(dist: str = "web/dist", privado: str = "web/privado", hoy: date | None = None) -> list[str]:
     hoy = hoy or date.today()
     urls: list[str] = []
     for clave, v in VERTICALES.items():
-        ruta_datos = os.path.join(build, clave, "data", "datos.json")
+        ruta_datos = os.path.join(privado, clave, "historial.json")
         if not os.path.exists(ruta_datos):
             continue
         datos = json.load(open(ruta_datos, encoding="utf-8"))

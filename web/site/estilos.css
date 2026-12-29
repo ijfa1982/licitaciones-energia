@@ -304,3 +304,9 @@ td small { display: block; color: var(--acero); }
 .directorio { columns: 3 220px; gap: 24px; padding: 0; list-style: none; }
 .directorio li { break-inside: avoid; padding: 3px 0; }
 .seo td:last-child, .seo td.num { white-space: nowrap; }
+
+.calculadora { border: 2px solid var(--junta); padding: 12px 14px; border-radius: 2px; background: var(--chapa); }
+.calculadora p { margin: 0 0 8px; }
+.calculadora label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.calculadora input { width: 90px; padding: 6px 8px; font: inherit; border: 2px solid var(--tinta); border-radius: 2px; background: var(--hormigon); color: var(--tinta); }
+.calc-resultado { margin: 10px 0 0 !important; }

@@ -6,6 +6,9 @@ Pensado para **instaladores, ingenierías, ESE y comercializadoras** que no tien
 
 *English: Spanish public tenders for the energy sector (solar PV, energy efficiency, street lighting, HVAC, EV charging, electrical installations, power supply), filtered by sector, region, budget and deadline, from Spain's official procurement platform.*
 
+
+> **¿Prefieres no programar nada?** En [Licitaciones de Energía](https://licitaciones.arcaslab.es) recibes cada mañana por email las nuevas de tu sector y tu zona, con mapa, histórico de adjudicaciones y aviso de plazos. También en Telegram: [@licitacionesenergia](https://t.me/licitacionesenergia).
+
 ## Qué lo diferencia
 
 - **Filtro energético listo para usar**: 9 sectores definidos por códigos CPV y por palabras del título, para captar también licitaciones mal clasificadas (por ejemplo, una renovación de alumbrado LED registrada como "obras").

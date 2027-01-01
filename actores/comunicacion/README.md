@@ -6,6 +6,9 @@ Pensado para **agencias de publicidad y comunicación, productoras, organizadore
 
 *English: Spanish public tenders for advertising, marketing, PR, events, trade fairs and congresses, graphic design and video production, filtered by area, region, budget and deadline, from Spain's official procurement platform.*
 
+
+> **¿Prefieres no programar nada?** En [Licitaciones de Comunicación y Eventos](https://licitaciones.arcaslab.es/comunicacion) recibes cada mañana por email las nuevas de tu área y tu zona, con mapa, histórico de adjudicaciones y aviso de plazos.
+
 ## Qué lo diferencia
 
 - **Cuatro áreas listas para usar**: publicidad y marketing; eventos, ferias y congresos; comunicación y relaciones públicas; diseño y producción audiovisual. Se detectan por códigos CPV y por palabras del título, para captar también licitaciones mal clasificadas.

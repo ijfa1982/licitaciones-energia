@@ -1,0 +1,30 @@
+# Vuelve a resumir las partes del estudio CAE de una ejecución anterior (sin descargar otra vez).
+name: Estudio CAE 2026 (resumen)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Id de la ejecución de «Estudio CAE 2026»"
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  resumir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cae-*
+          path: partes
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - run: python -m tools.fase0_cae resumir partes --salida informe

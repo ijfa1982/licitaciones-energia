@@ -234,6 +234,23 @@ def resumir(entrada: str, salida: str) -> None:
     with open(os.path.join(salida, "obras_muestra.json"), "w", encoding="utf-8") as f:
         json.dump(sorted(sin_venta, key=lambda r: r.get("actualizado") or "", reverse=True)[:300], f, ensure_ascii=False, indent=1)
     print(json.dumps({k: v for k, v in informe.items() if k != "archivos"}, ensure_ascii=False, indent=1, default=dict))
+    print("\n=== VENTAS (todas) ===")
+    for r in ventas_l:
+        imp = r.get("importeAdjudicacion") or r.get("presupuestoSinIva") or r.get("valorEstimado")
+        print(f"V|{r.get('estado')}|{r.get('tipoContrato')}|{(r.get('actualizado') or '')[:10]}|{r.get('comunidadAutonoma') or ''}"
+              f"|{(r.get('organoContratacion') or '')[:60]}|{r.get('expediente')}|{imp}|{r.get('adjudicatario') or ''}"
+              f"|{(r.get('titulo') or '')[:160]}|<{r.get('coincidencia')}>")
+    sin_tipo = Counter((r["categoria"], r.get("tipoContrato")) for r in sin_venta)
+    print("\n=== OBRAS SIN VENTA LOCALIZADA por categoría y tipo ===")
+    for (c, t), n in sorted(sin_tipo.items(), key=lambda x: -x[1]):
+        print(f"C|{c}|{t}|{n}")
+    import random
+    random.seed(2026)
+    print("\n=== MUESTRA ALEATORIA DE 60 OBRAS ===")
+    for r in random.sample(sin_venta, min(60, len(sin_venta))):
+        imp = r.get("importeAdjudicacion") or r.get("presupuestoSinIva")
+        print(f"O|{r['categoria']}|{r.get('tipoContrato')}|{(r.get('actualizado') or '')[:10]}|{(r.get('organoContratacion') or '')[:50]}"
+              f"|{imp}|{r.get('cpv')[:3] if r.get('cpv') else ''}|{(r.get('titulo') or '')[:150]}")
 
 
 def main() -> None:

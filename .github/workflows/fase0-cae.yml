@@ -1,0 +1,54 @@
+# Estudio puntual (fase 0 del módulo CAE): recuento de ventas de ahorros energéticos y obras con ahorro en 2026.
+# Solo se lanza a mano. No publica nada en la web.
+name: Estudio CAE 2026
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  escanear:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        fuente: ["643", "1044"]
+        mes: ["202601", "202602", "202603", "202604", "202605", "202606",
+              "202607", "202608", "202609", "202610", "202611", "202612"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m tools.fase0_cae escanear --fuente ${{ matrix.fuente }} --mes ${{ matrix.mes }} --salida out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cae-${{ matrix.fuente }}-${{ matrix.mes }}
+          path: out/*.json
+          retention-days: 3
+
+  resumir:
+    needs: escanear
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cae-*
+          path: partes
+      - run: python -m tools.fase0_cae resumir partes --salida informe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: informe-cae-2026
+          path: informe/
+          retention-days: 7

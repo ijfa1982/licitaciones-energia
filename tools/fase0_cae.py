@@ -244,7 +244,20 @@ def resumir(entrada: str, salida: str) -> None:
     print("\n=== OBRAS SIN VENTA LOCALIZADA por categoría y tipo ===")
     for (c, t), n in sorted(sin_tipo.items(), key=lambda x: -x[1]):
         print(f"C|{c}|{t}|{n}")
+    # Criterio estricto: solo actuaciones (no estudios, dirección de obra, mantenimiento ni pantallas LED)
+    fuera = re.compile(r"redacci|direccion facultativa|coordinacion de seguridad|asistencia tecnica|proyecto basico"
+                       r"|pantalla|monitor|audiovisual|mantenimiento|conservacion|senda|sender|camino|contenedor"
+                       r"|accesibilidad|urbanizaci|alquiler|extraccion de gases")
+    accion = re.compile(r"renovaci|sustituci|mejora|rehabilitaci|reforma|eficien|\bled\b|aerotermi|bomba de calor|aislamiento")
+    estrictas = [r for r in sin_venta if r.get("tipoContrato") in ("Obras", "Suministros")
+                 and not fuera.search(norm(r.get("titulo") or "")) and accion.search(norm(r.get("titulo") or ""))]
+    print(f"\n=== OBRAS ESTRICTAS: {len(estrictas)} ===")
+    print(dict(Counter(r["categoria"] for r in estrictas)))
     import random
+    random.seed(7)
+    for r in random.sample(estrictas, min(40, len(estrictas))):
+        print(f"E|{r['categoria']}|{r.get('tipoContrato')}|{(r.get('organoContratacion') or '')[:45]}"
+              f"|{r.get('importeAdjudicacion') or r.get('presupuestoSinIva')}|{(r.get('titulo') or '')[:140]}")
     random.seed(2026)
     print("\n=== MUESTRA ALEATORIA DE 60 OBRAS ===")
     for r in random.sample(sin_venta, min(60, len(sin_venta))):
